@@ -275,6 +275,7 @@ function initTaxQuotaTracker() {
 
   const currentYear = String(new Date().getFullYear());
   const txYears = new Set((db.transactions || []).filter(t => t.date).map(t => t.date.substring(0, 4)));
+  Object.keys(db.passiveIncomeData || {}).forEach(m => { if (m && m.length >= 4) txYears.add(m.substring(0, 4)); });
   txYears.add(currentYear);
   const sortedYears = Array.from(txYears).sort().reverse();
 
@@ -315,18 +316,23 @@ function getTaxQuotaStats(yearStr) {
   const annualIncome = ts.annualIncome || 0;
 
   // กฎเกณฑ์ลดหย่อนภาษีไทย:
-  // 1. RMF + PVD/PF: สูงสุด 30% ของรายได้พึงประเมิน และรวมกันไม่เกิน 500,000 บาท
-  // 2. Thai ESG: สูงสุด 30% ของรายได้พึงประเมิน และไม่เกิน 300,000 บาท (แยกวงเงินจาก RMF)
-  // 3. ประกันชีวิต/สุขภาพทั่วไป: สูงสุด 100,000 บาท
-  const rmfMax = annualIncome > 0 ? Math.min(annualIncome * 0.30, ts.rmfCap || 500000) : (ts.rmfCap || 500000);
+  // 1. PVD ส่วนตนเอง: ลดหย่อนได้ไม่เกิน 15% ของรายได้พึงประเมิน และไม่เกิน 500,000 บาท (ไม่รวมส่วนสมทบจากนายจ้าง)
+  // 2. RMF: สูงสุด 30% ของรายได้พึงประเมิน และเมื่อรวมกับ PVD ส่วนตนเองต้องไม่เกิน 500,000 บาท
+  // 3. Thai ESG: สูงสุด 30% ของรายได้พึงประเมิน และไม่เกิน 300,000 บาท (แยกวงเงินจาก RMF/PVD)
+  // 4. ประกันชีวิต/สุขภาพทั่วไป: สูงสุด 100,000 บาท
+  const pvdSelfMax = annualIncome > 0 ? Math.min(annualIncome * 0.15, ts.rmfCap || 500000) : (ts.rmfCap || 500000);
+  const rmfAloneMax = annualIncome > 0 ? Math.min(annualIncome * 0.30, ts.rmfCap || 500000) : (ts.rmfCap || 500000);
+  const retirementCombinedCap = annualIncome > 0
+    ? Math.min(rmfAloneMax + pvdSelfMax, ts.rmfCap || 500000)
+    : (ts.rmfCap || 500000);
   const thaiEsgMax = annualIncome > 0 ? Math.min(annualIncome * 0.30, ts.thaiEsgCap || 300000) : (ts.thaiEsgCap || 300000);
   const insMax = ts.insCap || 100000;
 
   let rmfUsed = 0;
-  let pfUsed = 0;
   let thaiEsgUsed = 0;
   let insUsed = 0;
 
+  // 1. ดึงยอด RMF / Thai ESG / ประกัน จากประวัติซื้อขาย (ไม่ดึง PVD/PF จาก transactions เพื่อป้องกันส่วนนายจ้างปนมา)
   const fundMap = {};
   (db.funds || []).forEach(f => { fundMap[f.id] = f; });
 
@@ -344,30 +350,51 @@ function getTaxQuotaStats(yearStr) {
       thaiEsgUsed += amt;
     } else if (combined.includes('RMF')) {
       rmfUsed += amt;
-    } else if (combined.includes('PF') || combined.includes('PVD') || combined.includes('PROVIDENT')) {
-      pfUsed += amt;
     } else if (fund.catId === 'ins' || combined.includes('ประกัน') || combined.includes('LIFE') || combined.includes('INS')) {
       insUsed += amt;
     }
   });
 
+  // 2. ดึงยอด PVD เฉพาะส่วนตนเอง (pfSelf) จาก db.passiveIncomeData ของทุกเดือนในปีภาษีนั้น
+  let pfSelfUsed = 0;
+  let pfEmployerTotal = 0;
+  Object.keys(db.passiveIncomeData || {}).forEach(m => {
+    if (m.startsWith(targetYear + '-')) {
+      const entry = db.passiveIncomeData[m] || {};
+      pfSelfUsed += Math.max(0, parseFloat(entry.pfSelf) || 0);
+      pfEmployerTotal += Math.max(0, parseFloat(entry.pfEmployer) || 0);
+    }
+  });
+
   rmfUsed = Math.max(0, rmfUsed);
-  pfUsed = Math.max(0, pfUsed);
   thaiEsgUsed = Math.max(0, thaiEsgUsed);
   insUsed = Math.max(0, insUsed);
 
-  const retirementTotalUsed = rmfUsed + pfUsed;
+  const isPvdOver15Pct = annualIncome > 0 && pfSelfUsed > (annualIncome * 0.15);
+  const pvdSelfDeductible = Math.min(pfSelfUsed, pvdSelfMax);
+  const retirementTotalUsed = rmfUsed + pvdSelfDeductible;
+
+  const employerNote = pfEmployerTotal > 0
+    ? ` (ไม่รวมนายจ้าง ฿${formatNumber(pfEmployerTotal)})`
+    : ' (ไม่รวมส่วนสมทบนายจ้าง)';
+
+  const pvdWarning = isPvdOver15Pct
+    ? `⚠️ PVD ส่วนตนเองเกินเพดาน 15% ของรายได้ (นับลดหย่อนสูงสุด ฿${formatNumber(pvdSelfMax)})`
+    : '';
 
   return {
     year: targetYear,
     annualIncome,
+    pfSelfUsed,
+    pfEmployerTotal,
     items: [
       {
         id: 'rmf',
-        label: 'RMF + กองทุนสำรองเลี้ยงชีพ (PVD/PF)',
-        sublabel: `RMF ฿${formatNumber(rmfUsed)} + PF/PVD ฿${formatNumber(pfUsed)}`,
+        label: 'RMF + PVD ส่วนตนเอง (ลดหย่อนภาษี)',
+        sublabel: `RMF ฿${formatNumber(rmfUsed)} + PVD ตนเอง ฿${formatNumber(pfSelfUsed)}${employerNote}`,
+        warning: pvdWarning,
         used: retirementTotalUsed,
-        cap: rmfMax,
+        cap: retirementCombinedCap,
         color: 'blue',
         icon: 'fa-shield-halved'
       },
@@ -375,6 +402,7 @@ function getTaxQuotaStats(yearStr) {
         id: 'thaiesg',
         label: 'กองทุน Thai ESG',
         sublabel: 'แยกวงเงินจากกลุ่มเกษียณ (สูงสุด 30% ไม่เกิน 3 แสน)',
+        warning: '',
         used: thaiEsgUsed,
         cap: thaiEsgMax,
         color: 'emerald',
@@ -384,6 +412,7 @@ function getTaxQuotaStats(yearStr) {
         id: 'ins',
         label: 'ประกันชีวิต / สะสมทรัพย์',
         sublabel: 'ดึงจากหมวดประกันหรือกองทุนที่มีคำว่า "ประกัน"',
+        warning: '',
         used: insUsed,
         cap: insMax,
         color: 'rose',
@@ -441,6 +470,7 @@ function renderTaxQuotaTracker() {
         <div class="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
           <div class="${isOver ? 'bg-amber-500' : theme.bar} h-full rounded-full transition-all duration-500" style="width: ${pct.toFixed(1)}%"></div>
         </div>
+        ${item.warning ? `<p class="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1 rounded-lg">${item.warning}</p>` : ''}
         <div class="flex justify-between text-[11px] font-semibold">
           <span class="text-slate-500">${remaining > 0 ? 'สิทธิ์คงเหลือที่ซื้อเพิ่มได้:' : 'ใช้สิทธิ์เต็มเพดานแล้ว'}</span>
           <span class="font-mono tabular-nums sensitive-val ${remaining > 0 ? 'text-blue-700 font-bold' : 'text-emerald-600 font-bold'}">
@@ -530,7 +560,7 @@ async function triggerAIPortfolioHealthCheck() {
     const taxStats = getTaxQuotaStats(currentYear);
     const taxLines = taxStats.items.map(it => {
       const rem = Math.max(0, it.cap - it.used);
-      return `  - ${it.label}: ใช้แล้ว ${formatNumber(it.used)} / เพดาน ${formatNumber(it.cap)} บาท (คงเหลือ ${formatNumber(rem)} บาท)`;
+      return `  - ${it.label}: ใช้แล้ว ${formatNumber(it.used)} / เพดาน ${formatNumber(it.cap)} บาท (คงเหลือ ${formatNumber(rem)} บาท) [${it.sublabel}]`;
     }).join('\n');
 
     const summaryText = `

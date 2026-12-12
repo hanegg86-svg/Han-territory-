@@ -1,6 +1,6 @@
 // ================= PASSIVE INCOME MODULE =================
 
-// ฟังก์ชันดึงยอดซื้อ PF อัตโนมัติจากประวัติการซื้อขายในเดือนนั้นๆ
+// ฟังก์ชันดึงยอดซื้อ PF/PVD จากประวัติการซื้อขายในเดือนนั้นๆ (ใช้เป็นข้อมูลอ้างอิง/Fallback)
 function getMonthlyPFFromTransactions(targetMonth) {
   if (!db.transactions || !db.funds) return 0;
 
@@ -8,7 +8,7 @@ function getMonthlyPFFromTransactions(targetMonth) {
     .filter(f => {
       const name = (f.name || '').toUpperCase();
       const symbol = (f.symbol || '').toUpperCase();
-      return name.includes('PF') || symbol.includes('PF') || name.includes('PROVIDENT') || symbol.includes('PVD');
+      return name.includes('PF') || symbol.includes('PF') || name.includes('PROVIDENT') || symbol.includes('PVD') || name.includes('PVD');
     })
     .map(f => f.id);
 
@@ -23,6 +23,18 @@ function getMonthlyPFFromTransactions(targetMonth) {
   });
 
   return Math.max(0, totalPF);
+}
+
+// ดึงยอดเงินเข้า PVD/PF รวมของเดือน (รองรับทั้งแบบแยกส่วนตนเอง/นายจ้าง และข้อมูลเก่าที่เก็บเป็น pfTotal)
+function getEffectivePFTotalForMonth(targetMonth) {
+  const data = (db.passiveIncomeData && db.passiveIncomeData[targetMonth]) || {};
+  if (data.pfSelf !== undefined || data.pfEmployer !== undefined) {
+    return (parseFloat(data.pfSelf) || 0) + (parseFloat(data.pfEmployer) || 0);
+  }
+  if (data.pfTotal !== undefined) {
+    return parseFloat(data.pfTotal) || 0;
+  }
+  return getMonthlyPFFromTransactions(targetMonth);
 }
 
 // คำนวณ Passive Income สำหรับเดือนที่กำหนด
@@ -45,8 +57,7 @@ function getPassiveIncomeForMonth(targetMonth) {
   const data = (db.passiveIncomeData && db.passiveIncomeData[targetMonth]) || {};
   const activeIncome = data.activeIncome || 0;
   const expenses = data.expenses || 0;
-  const autoPF = getMonthlyPFFromTransactions(targetMonth);
-  const pfTotal = data.pfTotal !== undefined ? data.pfTotal : autoPF;
+  const pfTotal = getEffectivePFTotalForMonth(targetMonth);
 
   return wealthDelta - activeIncome - pfTotal + expenses;
 }
@@ -85,12 +96,12 @@ function initPassiveIncomeTab() {
   }
 
   loadPassiveIncomeInputs();
-  calculatePassiveIncome();
+  calculatePassiveIncome(false);
 }
 
 function onPassiveMonthChange() {
   loadPassiveIncomeInputs();
-  calculatePassiveIncome();
+  calculatePassiveIncome(false);
 }
 
 function loadPassiveIncomeInputs() {
@@ -101,12 +112,40 @@ function loadPassiveIncomeInputs() {
   if (!db.passiveIncomeData) db.passiveIncomeData = {};
   const data = db.passiveIncomeData[month] || {};
 
-  const autoPF = getMonthlyPFFromTransactions(month);
-  const pfTotalValue = data.pfTotal !== undefined ? data.pfTotal : autoPF;
+  const activeEl = document.getElementById('pass-active-income');
+  const expEl = document.getElementById('pass-expenses');
+  const pfSelfEl = document.getElementById('pass-pf-self');
+  const pfEmpEl = document.getElementById('pass-pf-employer');
+  const legacyNoteEl = document.getElementById('pass-pf-legacy-note');
 
-  document.getElementById('pass-active-income').value = data.activeIncome ? formatNumber(data.activeIncome) : '';
-  document.getElementById('pass-expenses').value = data.expenses ? formatNumber(data.expenses) : '';
-  document.getElementById('pass-pf-total').value = pfTotalValue ? formatNumber(pfTotalValue) : '';
+  if (activeEl) activeEl.value = data.activeIncome ? formatNumber(data.activeIncome) : '';
+  if (expEl) expEl.value = data.expenses ? formatNumber(data.expenses) : '';
+
+  const hasSplitData = (data.pfSelf !== undefined || data.pfEmployer !== undefined);
+
+  if (hasSplitData) {
+    if (pfSelfEl) pfSelfEl.value = data.pfSelf ? formatNumber(data.pfSelf) : '';
+    if (pfEmpEl) pfEmpEl.value = data.pfEmployer ? formatNumber(data.pfEmployer) : '';
+    if (legacyNoteEl) legacyNoteEl.classList.add('hidden');
+  } else {
+    if (pfSelfEl) pfSelfEl.value = '';
+    if (pfEmpEl) pfEmpEl.value = '';
+
+    const legacyTotal = data.pfTotal !== undefined ? (parseFloat(data.pfTotal) || 0) : 0;
+    const autoTxPF = getMonthlyPFFromTransactions(month);
+
+    if (legacyNoteEl) {
+      if (legacyTotal > 0) {
+        legacyNoteEl.innerHTML = `<i class="fa-solid fa-circle-info mr-1"></i>ข้อมูลเดิมรวมไว้ <b>฿${formatNumber(legacyTotal)}</b> (กรอกแยก 2 ช่องด้านบนเพื่อใช้คิดลดหย่อนภาษี)`;
+        legacyNoteEl.classList.remove('hidden');
+      } else if (autoTxPF > 0) {
+        legacyNoteEl.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles mr-1"></i>พบยอดซื้อ PVD/PF ในประวัติซื้อขาย <b>฿${formatNumber(autoTxPF)}</b> (กรุณากรอกแยกส่วนตนเอง/นายจ้าง)`;
+        legacyNoteEl.classList.remove('hidden');
+      } else {
+        legacyNoteEl.classList.add('hidden');
+      }
+    }
+  }
 }
 
 function savePassiveIncomeData() {
@@ -115,23 +154,43 @@ function savePassiveIncomeData() {
   const month = monthSelect.value;
 
   if (!db.passiveIncomeData) db.passiveIncomeData = {};
+  const existing = db.passiveIncomeData[month] || {};
 
-  const activeIncome = parseLocalNumber(document.getElementById('pass-active-income').value);
-  const expenses = parseLocalNumber(document.getElementById('pass-expenses').value);
-  const pfInputEl = document.getElementById('pass-pf-total');
-  const pfInputVal = pfInputEl ? pfInputEl.value.trim() : '';
+  const activeIncome = parseLocalNumber(document.getElementById('pass-active-income')?.value);
+  const expenses = parseLocalNumber(document.getElementById('pass-expenses')?.value);
+
+  const pfSelfRaw = (document.getElementById('pass-pf-self')?.value || '').trim();
+  const pfEmpRaw = (document.getElementById('pass-pf-employer')?.value || '').trim();
 
   let newEntry = { activeIncome, expenses };
-  if (pfInputVal !== '') {
-    newEntry.pfTotal = parseLocalNumber(pfInputVal);
+
+  if (pfSelfRaw !== '' || pfEmpRaw !== '') {
+    const pfSelf = parseLocalNumber(pfSelfRaw);
+    const pfEmployer = parseLocalNumber(pfEmpRaw);
+    newEntry.pfSelf = pfSelf;
+    newEntry.pfEmployer = pfEmployer;
+    newEntry.pfTotal = pfSelf + pfEmployer;
+
+    const legacyNoteEl = document.getElementById('pass-pf-legacy-note');
+    if (legacyNoteEl) legacyNoteEl.classList.add('hidden');
+  } else if (existing.pfSelf !== undefined || existing.pfEmployer !== undefined) {
+    // ผู้ใช้ลบตัวเลขออกเองทั้ง 2 ช่อง
+    newEntry.pfSelf = 0;
+    newEntry.pfEmployer = 0;
+    newEntry.pfTotal = 0;
+  } else if (existing.pfTotal !== undefined) {
+    // คงยอดรวมเก่าไว้จนกว่าผู้ใช้จะกรอกแยก 2 ช่อง
+    newEntry.pfTotal = existing.pfTotal;
   }
 
   db.passiveIncomeData[month] = newEntry;
   saveDB();
 }
 
-function calculatePassiveIncome() {
-  savePassiveIncomeData();
+function calculatePassiveIncome(shouldSave = true) {
+  if (shouldSave) {
+    savePassiveIncomeData();
+  }
 
   const monthSelect = document.getElementById('passive-month-select');
   if (!monthSelect) return;
@@ -148,14 +207,26 @@ function calculatePassiveIncome() {
 
   const currentWealth = getMonthTotalWealth(targetMonth);
   const prevWealth = getMonthTotalWealth(prevMonth);
-
   const wealthDelta = prevMonth ? (currentWealth - prevWealth) : 0;
 
-  const activeIncome = parseLocalNumber(document.getElementById('pass-active-income').value);
-  const expenses = parseLocalNumber(document.getElementById('pass-expenses').value);
-  const pfInputVal = document.getElementById('pass-pf-total').value.trim();
-  const autoPF = getMonthlyPFFromTransactions(targetMonth);
-  const pfTotal = pfInputVal !== '' ? parseLocalNumber(pfInputVal) : autoPF;
+  const activeIncome = parseLocalNumber(document.getElementById('pass-active-income')?.value);
+  const expenses = parseLocalNumber(document.getElementById('pass-expenses')?.value);
+
+  const pfSelfRaw = (document.getElementById('pass-pf-self')?.value || '').trim();
+  const pfEmpRaw = (document.getElementById('pass-pf-employer')?.value || '').trim();
+
+  let pfTotal = 0;
+  if (pfSelfRaw !== '' || pfEmpRaw !== '') {
+    pfTotal = parseLocalNumber(pfSelfRaw) + parseLocalNumber(pfEmpRaw);
+  } else {
+    pfTotal = getEffectivePFTotalForMonth(targetMonth);
+  }
+
+  // อัปเดตยอดรวม PVD ใน UI
+  const pfTotalDisplayEl = document.getElementById('pass-pf-total-display');
+  if (pfTotalDisplayEl) {
+    pfTotalDisplayEl.innerText = '฿' + formatNumber(pfTotal);
+  }
 
   const passiveIncome = prevMonth ? (wealthDelta - activeIncome - pfTotal + expenses) : 0;
 

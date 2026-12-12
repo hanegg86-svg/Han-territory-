@@ -298,7 +298,7 @@ async function factoryReset() {
 
 // ================= BACKUP / RESTORE / EXPORT =================
 function backupToJson() {
-  const payload = { app: 'Pro Wealth Tracker PWA', version: 'v3.6.0', exportedAt: new Date().toISOString(), data: db };
+  const payload = { app: 'Pro Wealth Tracker PWA', version: 'v3.6.1', exportedAt: new Date().toISOString(), data: db };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -382,10 +382,15 @@ function exportToExcel() {
     txData.push([t.date, fundName, typeStr, t.amount]);
   });
 
-  let passData = [["เดือน/ปี", "Active Income", "Expenses", "เงินเข้า PF รวม"]];
+  let passData = [["เดือน/ปี", "Active Income", "Expenses", "PVD ส่วนตนเอง", "PVD สมทบจากนายจ้าง", "เงินเข้า PVD รวม"]];
   Object.keys(db.passiveIncomeData || {}).sort().forEach(m => {
-    const item = db.passiveIncomeData[m];
-    passData.push([m, item.activeIncome || 0, item.expenses || 0, item.pfTotal || 0]);
+    const item = db.passiveIncomeData[m] || {};
+    const pfSelf = item.pfSelf || 0;
+    const pfEmployer = item.pfEmployer || 0;
+    const pfTotal = (item.pfSelf !== undefined || item.pfEmployer !== undefined)
+      ? (pfSelf + pfEmployer)
+      : (item.pfTotal || 0);
+    passData.push([m, item.activeIncome || 0, item.expenses || 0, pfSelf, pfEmployer, pfTotal]);
   });
 
   const wb = XLSX.utils.book_new();

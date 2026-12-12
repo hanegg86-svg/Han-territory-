@@ -118,7 +118,7 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">Pro Wealth Tracker</h1>
-            <span class="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">v3.6</span>
+            <span class="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">v3.6.1</span>
           </div>
           <p class="text-xs md:text-sm text-slate-500">ระบบจัดการพอร์ตลงทุนส่วนบุคคล (PWA Mobile Edition)</p>
         </div>
@@ -371,7 +371,7 @@
               <i class="fa-solid fa-receipt text-emerald-600"></i>
               ติดตามสิทธิ์ลดหย่อนภาษีรายปี (Tax Quota Tracker)
             </h2>
-            <p class="text-xs md:text-sm text-slate-500 mt-0.5">ดึงยอดซื้อสะสมอัตโนมัติจากแท็บ <b>ประวัติซื้อขาย</b> สำหรับกองทุน RMF, PVD/PF, Thai ESG และประกัน</p>
+            <p class="text-xs md:text-sm text-slate-500 mt-0.5">ดึงยอดซื้อ RMF / Thai ESG / ประกัน จากแท็บ <b>ประวัติซื้อขาย</b> และดึง <b>PVD ส่วนตนเอง</b> จากแท็บ Passive Income (ไม่รวมส่วนสมทบนายจ้าง)</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <select id="tax-year-select" onchange="renderTaxQuotaTracker()" class="p-2 border border-slate-300 rounded-xl text-xs font-bold outline-none bg-slate-50 cursor-pointer"></select>
@@ -960,17 +960,39 @@
                      class="w-full p-2.5 border border-slate-300 rounded-lg text-sm font-bold font-mono tabular-nums text-rose-700 outline-none focus:border-rose-500 bg-white sensitive-val">
             </div>
 
-            <div>
-              <div class="flex justify-between items-center mb-1">
-                <label class="block text-xs font-bold text-slate-600">3. เงินเข้า PF รวม (ส่วนตน + นายจ้าง)</label>
-                <span class="text-[10px] font-bold text-blue-600 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
-                  <i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Auto จากประวัติซื้อขาย
-                </span>
+            <div class="p-3.5 bg-white rounded-xl border border-blue-200/80 space-y-3">
+              <div class="flex justify-between items-center border-b border-slate-100 pb-1.5">
+                <span class="text-xs font-bold text-blue-800"><i class="fa-solid fa-building-columns mr-1.5"></i>3. เงินเข้ากองทุนสำรองเลี้ยงชีพ (PVD / PF)</span>
               </div>
-              <input type="text" inputmode="decimal" id="pass-pf-total" placeholder="0.00"
-                     oninput="calculatePassiveIncome()"
-                     onblur="this.value = formatNumber(parseLocalNumber(this.value))"
-                     class="w-full p-2.5 border border-slate-300 rounded-lg text-sm font-bold font-mono tabular-nums text-blue-700 outline-none focus:border-blue-500 bg-white sensitive-val">
+
+              <div>
+                <div class="flex justify-between items-center mb-1">
+                  <label class="block text-xs font-bold text-slate-700">3.1 ส่วนของตนเอง (สะสม)</label>
+                  <span class="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">นำไปคิดลดหย่อนภาษี</span>
+                </div>
+                <input type="text" inputmode="decimal" id="pass-pf-self" placeholder="0.00"
+                       oninput="calculatePassiveIncome()"
+                       onblur="this.value = parseLocalNumber(this.value) ? formatNumber(parseLocalNumber(this.value)) : ''"
+                       class="w-full p-2.5 border border-emerald-300 rounded-lg text-sm font-bold font-mono tabular-nums text-emerald-800 outline-none focus:border-emerald-500 bg-emerald-50/30 sensitive-val">
+              </div>
+
+              <div>
+                <div class="flex justify-between items-center mb-1">
+                  <label class="block text-xs font-bold text-slate-700">3.2 ส่วนสมทบจากนายจ้าง</label>
+                  <span class="text-[10px] font-bold text-slate-500 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">ไม่นำมาคิดภาษี</span>
+                </div>
+                <input type="text" inputmode="decimal" id="pass-pf-employer" placeholder="0.00"
+                       oninput="calculatePassiveIncome()"
+                       onblur="this.value = parseLocalNumber(this.value) ? formatNumber(parseLocalNumber(this.value)) : ''"
+                       class="w-full p-2.5 border border-slate-300 rounded-lg text-sm font-bold font-mono tabular-nums text-blue-700 outline-none focus:border-blue-500 bg-white sensitive-val">
+              </div>
+
+              <div class="flex justify-between items-center bg-blue-50/70 px-3 py-2 rounded-lg border border-blue-100 text-xs">
+                <span class="font-bold text-slate-600">รวมเงินเข้า PVD (ใช้คำนวณ Passive):</span>
+                <span id="pass-pf-total-display" class="font-mono font-extrabold tabular-nums text-blue-800 sensitive-val">฿0.00</span>
+              </div>
+
+              <p id="pass-pf-legacy-note" class="hidden text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 p-2 rounded-lg"></p>
             </div>
           </div>
 
