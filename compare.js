@@ -370,13 +370,18 @@ function getTaxQuotaStats(yearStr) {
     const symUp = (fund.symbol || '').toUpperCase();
     const combined = `${nameUp} ${symUp}`;
 
-    if (combined.includes('THAIESG') || combined.includes('THAI ESG') || combined.includes('TESG') || combined.includes('ESG')) {
+    // ใช้ Regex ที่เข้มงวดขึ้นเพื่อป้องกันการจับคู่ผิดพลาด เช่น ESGLOBALFI (ES + G กลายเป็น ESG) หรือคำภาษาอังกฤษที่มี INS
+    const isThaiEsg = /(?:THAI\s*ESG|THAIESGX|TESG|\bESG\b|-ESG(?:\b|X))/i.test(combined);
+    const isRmf = /RMF(?=$|[\s\-_\/\(\)\[\]0-9])/i.test(combined);
+    const isInsurance = fund.catId === 'ins' || combined.includes('ประกัน') || /\bLIFE\b/i.test(combined);
+
+    if (isThaiEsg) {
       thaiEsgUsed += amt;
       accumulateFund(thaiEsgByFund, fund, t);
-    } else if (combined.includes('RMF')) {
+    } else if (isRmf) {
       rmfUsed += amt;
       accumulateFund(rmfByFund, fund, t);
-    } else if (fund.catId === 'ins' || combined.includes('ประกัน') || combined.includes('LIFE') || combined.includes('INS')) {
+    } else if (isInsurance) {
       insUsed += amt;
       accumulateFund(insByFund, fund, t);
     }
@@ -462,7 +467,7 @@ function getTaxQuotaStats(yearStr) {
         breakdown: {
           funds: thaiEsgList
         },
-        emptyHint: 'ระบบจะดึงกองทุนที่มีคำว่า "ThaiESG", "TESG" หรือ "ESG" จากแท็บ ประวัติซื้อขาย ในปีภาษีที่เลือก'
+        emptyHint: 'ระบบจะดึงกองทุนที่มีคำว่า "ThaiESG", "ThaiESGX", "TESG" หรือ "-ESG" จากแท็บ ประวัติซื้อขาย ในปีภาษีที่เลือก'
       },
       {
         id: 'ins',
