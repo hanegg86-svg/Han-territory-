@@ -287,7 +287,7 @@ function initTaxQuotaTracker() {
   yearSelect.value = sortedYears.includes(prevVal) ? prevVal : currentYear;
 
   if (!db.taxSettings) {
-    db.taxSettings = { annualIncome: 0, rmfCap: 500000, thaiEsgCap: 300000, insCap: 100000 };
+    db.taxSettings = { annualIncome: 0, rmfCap: 500000, thaiEsgCap: 300000, insCap: 100000, fundOverrides: {} };
   }
 
   const incomeInput = document.getElementById('tax-annual-income');
@@ -300,7 +300,7 @@ function initTaxQuotaTracker() {
 
 function onTaxSettingsChange() {
   if (!db.taxSettings) {
-    db.taxSettings = { annualIncome: 0, rmfCap: 500000, thaiEsgCap: 300000, insCap: 100000 };
+    db.taxSettings = { annualIncome: 0, rmfCap: 500000, thaiEsgCap: 300000, insCap: 100000, fundOverrides: {} };
   }
   const incomeInput = document.getElementById('tax-annual-income');
   if (incomeInput) {
@@ -310,9 +310,75 @@ function onTaxSettingsChange() {
   renderTaxQuotaTracker();
 }
 
+function detectAutoTaxCategory(fund) {
+  if (!fund) return 'none';
+  const nameUp = (fund.name || '').toUpperCase();
+  const symUp = (fund.symbol || '').toUpperCase();
+  const combined = `${nameUp} ${symUp}`;
+
+  // ใช้ Regex ที่เข้มงวดขึ้นเพื่อป้องกันการจับคู่ผิดพลาด เช่น ESGLOBALFI (ES + G กลายเป็น ESG) หรือคำภาษาอังกฤษที่มี INS
+  const isThaiEsg = /(?:THAI\s*ESG|THAIESGX|TESG|\bESG\b|-ESG(?:\b|X))/i.test(combined);
+  const isRmf = /RMF(?=$|[\s\-_\/\(\)\[\]0-9])/i.test(combined);
+  const isInsurance = fund.catId === 'ins' || combined.includes('ประกัน') || /\bLIFE\b/i.test(combined);
+
+  if (isThaiEsg) return 'thaiesg';
+  if (isRmf) return 'rmf';
+  if (isInsurance) return 'ins';
+  return 'none';
+}
+
+function getEffectiveFundTaxCategory(fund) {
+  const autoCategory = detectAutoTaxCategory(fund);
+  const overrides = (db.taxSettings && db.taxSettings.fundOverrides) || {};
+  if (fund && Object.prototype.hasOwnProperty.call(overrides, fund.id)) {
+    return {
+      category: overrides[fund.id],
+      isManual: true,
+      autoCategory: autoCategory
+    };
+  }
+  return {
+    category: autoCategory,
+    isManual: false,
+    autoCategory: autoCategory
+  };
+}
+
+function setFundTaxOverride(fundId, targetCategory, modalItemId) {
+  if (!fundId) return;
+  if (!db.taxSettings) {
+    db.taxSettings = { annualIncome: 0, rmfCap: 500000, thaiEsgCap: 300000, insCap: 100000, fundOverrides: {} };
+  }
+  if (!db.taxSettings.fundOverrides) {
+    db.taxSettings.fundOverrides = {};
+  }
+
+  const fund = (db.funds || []).find(f => f.id === fundId);
+  const fundLabel = fund ? (fund.symbol || fund.name || 'กองทุน') : 'กองทุน';
+
+  if (targetCategory === 'reset') {
+    delete db.taxSettings.fundOverrides[fundId];
+    showToast(`คืนค่าอัตโนมัติสำหรับ ${fundLabel} แล้ว`);
+  } else {
+    db.taxSettings.fundOverrides[fundId] = targetCategory;
+    if (targetCategory === 'none') {
+      showToast(`ตัด ${fundLabel} ออกจากสิทธิ์ลดหย่อนแล้ว`);
+    } else {
+      const catNames = { rmf: 'RMF', thaiesg: 'Thai ESG', ins: 'ประกันชีวิต/สะสมทรัพย์' };
+      showToast(`เพิ่ม ${fundLabel} เข้าหมวด ${catNames[targetCategory] || targetCategory} แล้ว`);
+    }
+  }
+
+  saveDB();
+  renderTaxQuotaTracker();
+  if (modalItemId) {
+    openTaxDetailModal(modalItemId);
+  }
+}
+
 function getTaxQuotaStats(yearStr) {
   const targetYear = String(yearStr || new Date().getFullYear());
-  const ts = db.taxSettings || { annualIncome: 0, rmfCap: 500000, thaiEsgCap: 300000, insCap: 100000 };
+  const ts = db.taxSettings || { annualIncome: 0, rmfCap: 500000, thaiEsgCap: 300000, insCap: 100000, fundOverrides: {} };
   const annualIncome = ts.annualIncome || 0;
 
   // กฎเกณฑ์ลดหย่อนภาษีไทย:
@@ -328,64 +394,77 @@ function getTaxQuotaStats(yearStr) {
   const thaiEsgMax = annualIncome > 0 ? Math.min(annualIncome * 0.30, ts.thaiEsgCap || 300000) : (ts.thaiEsgCap || 300000);
   const insMax = ts.insCap || 100000;
 
+  // รวบรวมยอดซื้อขายในปีภาษีของทุกกองทุนในระบบ
+  const allFundStats = {};
+  (db.funds || []).forEach(f => {
+    const eff = getEffectiveFundTaxCategory(f);
+    allFundStats[f.id] = {
+      fundId: f.id,
+      name: f.name || 'ไม่ระบุชื่อกองทุน',
+      symbol: f.symbol || '',
+      catId: f.catId || '',
+      taxCategory: eff.category,
+      isManual: eff.isManual,
+      autoCategory: eff.autoCategory,
+      netAmount: 0,
+      buyCount: 0,
+      sellCount: 0,
+      txList: []
+    };
+  });
+
+  (db.transactions || []).forEach(t => {
+    if (!t.date || !t.date.startsWith(targetYear)) return;
+    const entry = allFundStats[t.fundId];
+    if (!entry) return;
+
+    const amt = (t.type === 'BUY' ? 1 : -1) * (parseFloat(t.amount) || 0);
+    entry.netAmount += amt;
+    if (t.type === 'BUY') entry.buyCount += 1;
+    else entry.sellCount += 1;
+    entry.txList.push({ date: t.date, type: t.type, amount: parseFloat(t.amount) || 0 });
+  });
+
   let rmfUsed = 0;
   let thaiEsgUsed = 0;
   let insUsed = 0;
 
-  // เก็บข้อมูลแจกแจงรายกองทุนสำหรับ Modal ดูรายละเอียด
-  const rmfByFund = {};
-  const thaiEsgByFund = {};
-  const insByFund = {};
+  const rmfList = [];
+  const thaiEsgList = [];
+  const insList = [];
 
-  const accumulateFund = (bucket, fund, tx) => {
-    const amt = (tx.type === 'BUY' ? 1 : -1) * (parseFloat(tx.amount) || 0);
-    if (!bucket[fund.id]) {
-      bucket[fund.id] = {
-        fundId: fund.id,
-        name: fund.name || 'ไม่ระบุชื่อกองทุน',
-        symbol: fund.symbol || '',
-        netAmount: 0,
-        buyCount: 0,
-        sellCount: 0,
-        txList: []
-      };
-    }
-    bucket[fund.id].netAmount += amt;
-    if (tx.type === 'BUY') bucket[fund.id].buyCount += 1;
-    else bucket[fund.id].sellCount += 1;
-    bucket[fund.id].txList.push({ date: tx.date, type: tx.type, amount: parseFloat(tx.amount) || 0 });
-  };
-
-  // 1. ดึงยอด RMF / Thai ESG / ประกัน จากประวัติซื้อขาย (ไม่ดึง PVD/PF จาก transactions เพื่อป้องกันส่วนนายจ้างปนมา)
-  const fundMap = {};
-  (db.funds || []).forEach(f => { fundMap[f.id] = f; });
-
-  (db.transactions || []).forEach(t => {
-    if (!t.date || !t.date.startsWith(targetYear)) return;
-    const fund = fundMap[t.fundId];
-    if (!fund) return;
-
-    const amt = (t.type === 'BUY' ? 1 : -1) * (parseFloat(t.amount) || 0);
-    const nameUp = (fund.name || '').toUpperCase();
-    const symUp = (fund.symbol || '').toUpperCase();
-    const combined = `${nameUp} ${symUp}`;
-
-    // ใช้ Regex ที่เข้มงวดขึ้นเพื่อป้องกันการจับคู่ผิดพลาด เช่น ESGLOBALFI (ES + G กลายเป็น ESG) หรือคำภาษาอังกฤษที่มี INS
-    const isThaiEsg = /(?:THAI\s*ESG|THAIESGX|TESG|\bESG\b|-ESG(?:\b|X))/i.test(combined);
-    const isRmf = /RMF(?=$|[\s\-_\/\(\)\[\]0-9])/i.test(combined);
-    const isInsurance = fund.catId === 'ins' || combined.includes('ประกัน') || /\bLIFE\b/i.test(combined);
-
-    if (isThaiEsg) {
-      thaiEsgUsed += amt;
-      accumulateFund(thaiEsgByFund, fund, t);
-    } else if (isRmf) {
-      rmfUsed += amt;
-      accumulateFund(rmfByFund, fund, t);
-    } else if (isInsurance) {
-      insUsed += amt;
-      accumulateFund(insByFund, fund, t);
+  Object.values(allFundStats).forEach(entry => {
+    const hasActivityOrManual = entry.netAmount !== 0 || entry.txList.length > 0 || entry.isManual;
+    if (entry.taxCategory === 'rmf') {
+      rmfUsed += entry.netAmount;
+      if (hasActivityOrManual) rmfList.push(entry);
+    } else if (entry.taxCategory === 'thaiesg') {
+      thaiEsgUsed += entry.netAmount;
+      if (hasActivityOrManual) thaiEsgList.push(entry);
+    } else if (entry.taxCategory === 'ins') {
+      insUsed += entry.netAmount;
+      if (hasActivityOrManual) insList.push(entry);
     }
   });
+
+  const sortFunds = (arr) => arr.sort((a, b) => (b.netAmount - a.netAmount) || a.name.localeCompare(b.name, 'th'));
+  sortFunds(rmfList);
+  sortFunds(thaiEsgList);
+  sortFunds(insList);
+
+  const getCandidatesFor = (catKey) => {
+    return Object.values(allFundStats)
+      .filter(entry => entry.taxCategory !== catKey)
+      .sort((a, b) => {
+        // กองทุนที่เคยถูกตัดออกจากหมวดนี้ หรือมียอดซื้อขายในปีนี้ ให้ขึ้นมาก่อน
+        const aWasAuto = (a.autoCategory === catKey && a.taxCategory === 'none') ? 1 : 0;
+        const bWasAuto = (b.autoCategory === catKey && b.taxCategory === 'none') ? 1 : 0;
+        if (bWasAuto !== aWasAuto) return bWasAuto - aWasAuto;
+        if (b.netAmount !== a.netAmount) return b.netAmount - a.netAmount;
+        if (b.txList.length !== a.txList.length) return b.txList.length - a.txList.length;
+        return a.name.localeCompare(b.name, 'th');
+      });
+  };
 
   // 2. ดึงยอด PVD เฉพาะส่วนตนเอง (pfSelf) จาก db.passiveIncomeData ของทุกเดือนในปีภาษีนั้น
   let pfSelfUsed = 0;
@@ -407,14 +486,6 @@ function getTaxQuotaStats(yearStr) {
   rmfUsed = Math.max(0, rmfUsed);
   thaiEsgUsed = Math.max(0, thaiEsgUsed);
   insUsed = Math.max(0, insUsed);
-
-  const sortBucket = (bucket) => Object.values(bucket)
-    .filter(item => item.netAmount !== 0 || item.txList.length > 0)
-    .sort((a, b) => b.netAmount - a.netAmount);
-
-  const rmfList = sortBucket(rmfByFund);
-  const thaiEsgList = sortBucket(thaiEsgByFund);
-  const insList = sortBucket(insByFund);
 
   const isPvdOver15Pct = annualIncome > 0 && pfSelfUsed > (annualIncome * 0.15);
   const pvdSelfDeductible = Math.min(pfSelfUsed, pvdSelfMax);
@@ -448,11 +519,12 @@ function getTaxQuotaStats(yearStr) {
         sourceCount: rmfSourceCount,
         breakdown: {
           funds: rmfList,
+          candidates: getCandidatesFor('rmf'),
           pvdSelfTotal: pfSelfUsed,
           pvdEmployerTotal: pfEmployerTotal,
           pvdMonths: pvdMonthlyBreakdown
         },
-        emptyHint: 'ระบบจะดึงกองทุนที่มีคำว่า "RMF" จากแท็บ ประวัติซื้อขาย และดึง "PVD ส่วนตนเอง" จากแท็บ Passive Income อัตโนมัติ'
+        emptyHint: 'ระบบจะดึงกองทุนที่มีคำว่า "RMF" จากแท็บ ประวัติซื้อขาย และดึง "PVD ส่วนตนเอง" จากแท็บ Passive Income อัตโนมัติ (หรือกดเพิ่มกองทุนด้านล่าง)'
       },
       {
         id: 'thaiesg',
@@ -465,9 +537,10 @@ function getTaxQuotaStats(yearStr) {
         icon: 'fa-leaf',
         sourceCount: thaiEsgList.length,
         breakdown: {
-          funds: thaiEsgList
+          funds: thaiEsgList,
+          candidates: getCandidatesFor('thaiesg')
         },
-        emptyHint: 'ระบบจะดึงกองทุนที่มีคำว่า "ThaiESG", "ThaiESGX", "TESG" หรือ "-ESG" จากแท็บ ประวัติซื้อขาย ในปีภาษีที่เลือก'
+        emptyHint: 'ระบบจะดึงกองทุนที่มีคำว่า "ThaiESG", "ThaiESGX", "TESG" หรือ "-ESG" จากแท็บ ประวัติซื้อขาย (หรือกดเพิ่มกองทุนด้านล่าง)'
       },
       {
         id: 'ins',
@@ -480,9 +553,10 @@ function getTaxQuotaStats(yearStr) {
         icon: 'fa-heart-pulse',
         sourceCount: insList.length,
         breakdown: {
-          funds: insList
+          funds: insList,
+          candidates: getCandidatesFor('ins')
         },
-        emptyHint: 'ระบบจะดึงรายการซื้อจากกองทุนในหมวด "มูลค่าสะสมประกัน" หรือที่มีคำว่า "ประกัน" / "LIFE" ในแท็บ ประวัติซื้อขาย'
+        emptyHint: 'ระบบจะดึงรายการซื้อจากกองทุนในหมวด "มูลค่าสะสมประกัน" หรือที่มีคำว่า "ประกัน" / "LIFE" ในแท็บ ประวัติซื้อขาย (หรือกดเพิ่มกองทุนด้านล่าง)'
       }
     ]
   };
@@ -550,7 +624,7 @@ function renderTaxQuotaTracker() {
         <div class="pt-2 border-t border-slate-200/80">
           <button type="button" onclick="openTaxDetailModal('${item.id}')" class="w-full py-1.5 px-3 rounded-lg border text-[11px] font-bold transition-all flex items-center justify-center gap-1.5 ${theme.btn}">
             <i class="fa-solid fa-magnifying-glass-dollar"></i>
-            <span>ดูรายละเอียดที่มา ${countLabel}</span>
+            <span>ดูรายละเอียด / จัดการกองทุน ${countLabel}</span>
           </button>
         </div>
       </div>
@@ -586,106 +660,167 @@ function openTaxDetailModal(itemId) {
 
   let html = '';
   const funds = (item.breakdown && item.breakdown.funds) || [];
+  const candidates = (item.breakdown && item.breakdown.candidates) || [];
   const pvdMonths = (item.breakdown && item.breakdown.pvdMonths) || [];
   const pvdSelfTotal = (item.breakdown && item.breakdown.pvdSelfTotal) || 0;
   const pvdEmployerTotal = (item.breakdown && item.breakdown.pvdEmployerTotal) || 0;
 
-  if (funds.length === 0 && pvdMonths.length === 0) {
-    html = `
-      <div class="text-center py-8 px-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-        <i class="fa-regular fa-folder-open text-3xl text-slate-300"></i>
-        <p class="text-sm font-bold text-slate-600">ยังไม่มีรายการในปีภาษี ${escapeHtml(year)}</p>
-        <p class="text-xs text-slate-500 leading-relaxed">${escapeHtml(item.emptyHint || '')}</p>
+  // ส่วนที่ 1: รายการกองทุนที่กำลังนับในหมวดนี้
+  const sectionTitle = item.id === 'rmf'
+    ? 'กองทุน RMF ที่นับลดหย่อนในหมวดนี้'
+    : item.id === 'thaiesg'
+      ? 'กองทุน Thai ESG ที่นับลดหย่อนในหมวดนี้'
+      : 'ประกันชีวิต / สะสมทรัพย์ ที่นับลดหย่อนในหมวดนี้';
+
+  html += `<div class="space-y-2"><h4 class="text-xs font-extrabold text-slate-500 uppercase tracking-wide">${sectionTitle}</h4>`;
+
+  if (funds.length === 0) {
+    html += `
+      <div class="text-center py-5 px-4 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
+        <p class="text-xs font-bold text-slate-600">ยังไม่มีกองทุนที่ถูกนับในหมวดนี้สำหรับปี ${escapeHtml(year)}</p>
+        <p class="text-[11px] text-slate-400 leading-relaxed">${escapeHtml(item.emptyHint || '')}</p>
       </div>
     `;
   } else {
-    // ส่วนที่ 1: รายการจากกองทุน (Transactions)
-    if (funds.length > 0) {
-      const sectionTitle = item.id === 'rmf'
-        ? 'รายการกองทุน RMF (จากแท็บประวัติซื้อขาย)'
-        : item.id === 'thaiesg'
-          ? 'รายการกองทุน Thai ESG (จากแท็บประวัติซื้อขาย)'
-          : 'รายการประกันชีวิต / สะสมทรัพย์ (จากแท็บประวัติซื้อขาย)';
-
-      html += `
-        <div class="space-y-2">
-          <h4 class="text-xs font-extrabold text-slate-500 uppercase tracking-wide">${sectionTitle}</h4>
-          <div class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white">
-      `;
-
-      funds.forEach(f => {
-        const safeName = escapeHtml(f.name);
-        const safeSymbol = f.symbol ? `<span class="text-[10px] font-mono font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded">${escapeHtml(f.symbol)}</span>` : '';
-        const txCountTxt = f.sellCount > 0
+    html += `<div class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white">`;
+    funds.forEach(f => {
+      const safeName = escapeHtml(f.name);
+      const safeSymbol = f.symbol ? `<span class="text-[10px] font-mono font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded">${escapeHtml(f.symbol)}</span>` : '';
+      const modeBadge = f.isManual
+        ? `<span class="text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded">กำหนดเอง</span>`
+        : `<span class="text-[9px] font-bold bg-slate-100 text-slate-500 border border-slate-200 px-1.5 py-0.5 rounded">อัตโนมัติ</span>`;
+      const txCountTxt = f.txList.length === 0
+        ? `ยังไม่มีรายการซื้อในปี ${escapeHtml(year)}`
+        : f.sellCount > 0
           ? `ซื้อ ${f.buyCount} ครั้ง • ขาย ${f.sellCount} ครั้ง`
           : `ซื้อสะสม ${f.buyCount} ครั้ง`;
 
+      html += `
+        <div class="p-3 flex justify-between items-center gap-2 hover:bg-slate-50/70">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <p class="text-xs sm:text-sm font-bold text-slate-800 truncate">${safeName}</p>
+              ${safeSymbol}
+              ${modeBadge}
+            </div>
+            <p class="text-[11px] text-slate-400 mt-0.5">${txCountTxt}</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <p class="text-xs sm:text-sm font-mono font-extrabold tabular-nums text-slate-900 sensitive-val">฿${formatNumber(f.netAmount)}</p>
+            <button type="button" onclick="setFundTaxOverride('${f.fundId}', 'none', '${item.id}')" title="ตัดออกจากกองทุนลดหย่อนภาษี"
+                    class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold transition-all whitespace-nowrap">
+              <i class="fa-solid fa-xmark mr-0.5"></i>ตัดออก
+            </button>
+          </div>
+        </div>
+      `;
+    });
+    html += `</div>`;
+  }
+  html += `</div>`;
+
+  // ส่วนที่ 2: รายการ PVD ส่วนตนเอง (เฉพาะหมวด rmf)
+  if (item.id === 'rmf') {
+    html += `
+      <div class="space-y-2">
+        <div class="flex justify-between items-center">
+          <h4 class="text-xs font-extrabold text-slate-500 uppercase tracking-wide">กองทุนสำรองเลี้ยงชีพ PVD ส่วนตนเอง (จากแท็บ Passive Income)</h4>
+          <span class="text-xs font-mono font-extrabold tabular-nums text-emerald-700 sensitive-val">รวม ฿${formatNumber(pvdSelfTotal)}</span>
+        </div>
+    `;
+
+    if (pvdMonths.length === 0) {
+      html += `
+        <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-500">
+          ยังไม่มีการบันทึก PVD ส่วนตนเองในปี ${escapeHtml(year)} (กรอกได้ที่แท็บ <b>Passive Income</b> ช่อง 3.1)
+        </div>
+      `;
+    } else {
+      html += `<div class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white">`;
+      pvdMonths.forEach(pm => {
         html += `
-          <div class="p-3.5 flex justify-between items-center gap-3 hover:bg-slate-50/70">
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <p class="text-xs sm:text-sm font-bold text-slate-800 truncate">${safeName}</p>
-                ${safeSymbol}
-              </div>
-              <p class="text-[11px] text-slate-400 mt-0.5">${txCountTxt}</p>
+          <div class="px-3.5 py-2.5 flex justify-between items-center text-xs hover:bg-slate-50/70">
+            <div>
+              <span class="font-bold text-slate-700">เดือน ${escapeHtml(pm.month)}</span>
+              ${pm.pfEmployer > 0 ? `<span class="text-[10px] text-slate-400 ml-2 sensitive-val">(นายจ้างสมทบ ฿${formatNumber(pm.pfEmployer)} — ไม่นับภาษี)</span>` : ''}
             </div>
-            <div class="text-right shrink-0">
-              <p class="text-sm font-mono font-extrabold tabular-nums text-slate-900 sensitive-val">฿${formatNumber(f.netAmount)}</p>
-            </div>
+            <span class="font-mono font-bold tabular-nums text-emerald-700 sensitive-val">฿${formatNumber(pm.pfSelf)}</span>
           </div>
         `;
       });
-
-      html += `</div></div>`;
-    }
-
-    // ส่วนที่ 2: รายการ PVD ส่วนตนเอง (เฉพาะหมวด rmf)
-    if (item.id === 'rmf') {
-      html += `
-        <div class="space-y-2">
-          <div class="flex justify-between items-center">
-            <h4 class="text-xs font-extrabold text-slate-500 uppercase tracking-wide">กองทุนสำรองเลี้ยงชีพ PVD ส่วนตนเอง (จากแท็บ Passive Income)</h4>
-            <span class="text-xs font-mono font-extrabold tabular-nums text-emerald-700 sensitive-val">รวม ฿${formatNumber(pvdSelfTotal)}</span>
-          </div>
-      `;
-
-      if (pvdMonths.length === 0) {
-        html += `
-          <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-500">
-            ยังไม่มีการบันทึก PVD ส่วนตนเองในปี ${escapeHtml(year)} (กรอกได้ที่แท็บ <b>Passive Income</b> ช่อง 3.1)
-          </div>
-        `;
-      } else {
-        html += `<div class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white">`;
-        pvdMonths.forEach(pm => {
-          html += `
-            <div class="px-3.5 py-2.5 flex justify-between items-center text-xs hover:bg-slate-50/70">
-              <div>
-                <span class="font-bold text-slate-700">เดือน ${escapeHtml(pm.month)}</span>
-                ${pm.pfEmployer > 0 ? `<span class="text-[10px] text-slate-400 ml-2 sensitive-val">(นายจ้างสมทบ ฿${formatNumber(pm.pfEmployer)} — ไม่นับภาษี)</span>` : ''}
-              </div>
-              <span class="font-mono font-bold tabular-nums text-emerald-700 sensitive-val">฿${formatNumber(pm.pfSelf)}</span>
-            </div>
-          `;
-        });
-        html += `</div>`;
-      }
-
-      if (pvdEmployerTotal > 0) {
-        html += `
-          <div class="p-3 bg-slate-100/80 border border-slate-200 rounded-xl text-[11px] text-slate-600 flex justify-between items-center">
-            <span><i class="fa-solid fa-circle-info mr-1 text-slate-400"></i>ส่วนสมทบจากนายจ้างสะสมทั้งปี (ไม่นำมาคิดลดหย่อนภาษี)</span>
-            <span class="font-mono font-bold tabular-nums text-slate-700 sensitive-val">฿${formatNumber(pvdEmployerTotal)}</span>
-          </div>
-        `;
-      }
-
       html += `</div>`;
     }
 
-    if (item.warning) {
-      html += `<div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-800">${item.warning}</div>`;
+    if (pvdEmployerTotal > 0) {
+      html += `
+        <div class="p-3 bg-slate-100/80 border border-slate-200 rounded-xl text-[11px] text-slate-600 flex justify-between items-center">
+          <span><i class="fa-solid fa-circle-info mr-1 text-slate-400"></i>ส่วนสมทบจากนายจ้างสะสมทั้งปี (ไม่นำมาคิดลดหย่อนภาษี)</span>
+          <span class="font-mono font-bold tabular-nums text-slate-700 sensitive-val">฿${formatNumber(pvdEmployerTotal)}</span>
+        </div>
+      `;
     }
+
+    html += `</div>`;
+  }
+
+  if (item.warning) {
+    html += `<div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-800">${item.warning}</div>`;
+  }
+
+  // ส่วนที่ 3: เพิ่มกองทุนอื่นเข้าหมวดนี้ (Manual Override)
+  if (candidates.length > 0) {
+    const catLabels = {
+      rmf: 'อยู่ในหมวด RMF',
+      thaiesg: 'อยู่ในหมวด Thai ESG',
+      ins: 'อยู่ในหมวดประกัน',
+      none: 'ทั่วไป'
+    };
+
+    html += `
+      <div class="space-y-2 pt-2 border-t border-slate-200">
+        <div class="flex justify-between items-center">
+          <h4 class="text-xs font-extrabold text-slate-500 uppercase tracking-wide"><i class="fa-solid fa-plus-circle mr-1 text-emerald-600"></i>เพิ่มกองทุนอื่นเข้าหมวดนี้</h4>
+          <span class="text-[10px] text-slate-400">เรียงตามยอดซื้อปี ${escapeHtml(year)}</span>
+        </div>
+        <div class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-slate-50/50 max-h-56 overflow-y-auto">
+    `;
+
+    candidates.forEach(c => {
+      const safeName = escapeHtml(c.name);
+      const safeSymbol = c.symbol ? `<span class="text-[10px] font-mono font-bold bg-white text-slate-600 border border-slate-200 px-1.5 py-0.5 rounded">${escapeHtml(c.symbol)}</span>` : '';
+
+      const wasExcludedFromHere = (c.isManual && c.taxCategory === 'none' && c.autoCategory === item.id);
+      let statusBadge = '';
+      if (wasExcludedFromHere) {
+        statusBadge = `<span class="text-[9px] font-bold bg-rose-50 text-rose-600 border border-rose-200 px-1.5 py-0.5 rounded">ถูกตัดออก</span>`;
+      } else if (c.taxCategory !== 'none') {
+        statusBadge = `<span class="text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded">${catLabels[c.taxCategory]}</span>`;
+      }
+
+      const btnAction = wasExcludedFromHere
+        ? `setFundTaxOverride('${c.fundId}', 'reset', '${item.id}')`
+        : `setFundTaxOverride('${c.fundId}', '${item.id}', '${item.id}')`;
+      const btnText = wasExcludedFromHere ? 'ดึงกลับ' : 'เพิ่มเข้า';
+
+      html += `
+        <div class="px-3 py-2.5 flex justify-between items-center gap-2 hover:bg-white transition-colors">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <p class="text-xs font-bold text-slate-700 truncate">${safeName}</p>
+              ${safeSymbol}
+              ${statusBadge}
+            </div>
+            <p class="text-[10px] text-slate-400 mt-0.5 sensitive-val">ยอดซื้อสุทธิปี ${escapeHtml(year)}: ฿${formatNumber(c.netAmount)}</p>
+          </div>
+          <button type="button" onclick="${btnAction}"
+                  class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition-all whitespace-nowrap shrink-0">
+            <i class="fa-solid fa-plus mr-0.5"></i>${btnText}
+          </button>
+        </div>
+      `;
+    });
+
+    html += `</div></div>`;
   }
 
   bodyEl.innerHTML = html;

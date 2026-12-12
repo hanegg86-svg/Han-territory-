@@ -16,7 +16,8 @@ let db = {
     annualIncome: 0,
     rmfCap: 500000,
     thaiEsgCap: 300000,
-    insCap: 100000
+    insCap: 100000,
+    fundOverrides: {}
   },
   navRecords: {},
   unitRecords: {}
@@ -227,7 +228,10 @@ function ensureDbSchema() {
   if(!db.allocationSettings) db.allocationSettings = {};
   if(!db.passiveIncomeData) db.passiveIncomeData = {};
   if(!db.taxSettings) {
-    db.taxSettings = { annualIncome: 0, rmfCap: 500000, thaiEsgCap: 300000, insCap: 100000 };
+    db.taxSettings = { annualIncome: 0, rmfCap: 500000, thaiEsgCap: 300000, insCap: 100000, fundOverrides: {} };
+  }
+  if(!db.taxSettings.fundOverrides) {
+    db.taxSettings.fundOverrides = {};
   }
   if(!db.navRecords) db.navRecords = {};
   if(!db.unitRecords) db.unitRecords = {};
@@ -298,7 +302,7 @@ async function factoryReset() {
 
 // ================= BACKUP / RESTORE / EXPORT =================
 function backupToJson() {
-  const payload = { app: 'Pro Wealth Tracker PWA', version: 'v3.6.1', exportedAt: new Date().toISOString(), data: db };
+  const payload = { app: 'Pro Wealth Tracker PWA', version: 'v3.6.3', exportedAt: new Date().toISOString(), data: db };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
