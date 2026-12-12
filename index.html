@@ -118,7 +118,7 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">Pro Wealth Tracker</h1>
-            <span class="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">v3.6.1</span>
+            <span class="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">v3.6.2</span>
           </div>
           <p class="text-xs md:text-sm text-slate-500">ระบบจัดการพอร์ตลงทุนส่วนบุคคล (PWA Mobile Edition)</p>
         </div>
@@ -1321,6 +1321,28 @@
       </div>
     </div>
 
+  </div>
+
+
+  <!-- Tax Quota Detail Modal -->
+  <div id="tax-detail-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm" onclick="if(event.target === this) closeTaxDetailModal()">
+    <div class="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]">
+      <div class="p-4 md:p-5 border-b border-slate-100 flex justify-between items-start gap-3 bg-slate-50/70">
+        <div>
+          <h3 id="tax-modal-title" class="text-base font-bold text-slate-900">รายละเอียดสิทธิ์ลดหย่อนภาษี</h3>
+          <p id="tax-modal-subtitle" class="text-xs text-slate-500 mt-0.5">-</p>
+        </div>
+        <button type="button" onclick="closeTaxDetailModal()" class="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 rounded-lg transition-all">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <div id="tax-modal-body" class="p-4 md:p-5 overflow-y-auto space-y-4"></div>
+      <div class="p-3.5 border-t border-slate-100 bg-slate-50/70 flex justify-end">
+        <button type="button" onclick="closeTaxDetailModal()" class="px-5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-xl transition-all">
+          ปิดหน้าต่าง
+        </button>
+      </div>
+    </div>
   </div>
 
   <div id="global-toast" class="toast">

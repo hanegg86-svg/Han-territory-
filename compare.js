@@ -332,6 +332,30 @@ function getTaxQuotaStats(yearStr) {
   let thaiEsgUsed = 0;
   let insUsed = 0;
 
+  // เก็บข้อมูลแจกแจงรายกองทุนสำหรับ Modal ดูรายละเอียด
+  const rmfByFund = {};
+  const thaiEsgByFund = {};
+  const insByFund = {};
+
+  const accumulateFund = (bucket, fund, tx) => {
+    const amt = (tx.type === 'BUY' ? 1 : -1) * (parseFloat(tx.amount) || 0);
+    if (!bucket[fund.id]) {
+      bucket[fund.id] = {
+        fundId: fund.id,
+        name: fund.name || 'ไม่ระบุชื่อกองทุน',
+        symbol: fund.symbol || '',
+        netAmount: 0,
+        buyCount: 0,
+        sellCount: 0,
+        txList: []
+      };
+    }
+    bucket[fund.id].netAmount += amt;
+    if (tx.type === 'BUY') bucket[fund.id].buyCount += 1;
+    else bucket[fund.id].sellCount += 1;
+    bucket[fund.id].txList.push({ date: tx.date, type: tx.type, amount: parseFloat(tx.amount) || 0 });
+  };
+
   // 1. ดึงยอด RMF / Thai ESG / ประกัน จากประวัติซื้อขาย (ไม่ดึง PVD/PF จาก transactions เพื่อป้องกันส่วนนายจ้างปนมา)
   const fundMap = {};
   (db.funds || []).forEach(f => { fundMap[f.id] = f; });
@@ -348,27 +372,44 @@ function getTaxQuotaStats(yearStr) {
 
     if (combined.includes('THAIESG') || combined.includes('THAI ESG') || combined.includes('TESG') || combined.includes('ESG')) {
       thaiEsgUsed += amt;
+      accumulateFund(thaiEsgByFund, fund, t);
     } else if (combined.includes('RMF')) {
       rmfUsed += amt;
+      accumulateFund(rmfByFund, fund, t);
     } else if (fund.catId === 'ins' || combined.includes('ประกัน') || combined.includes('LIFE') || combined.includes('INS')) {
       insUsed += amt;
+      accumulateFund(insByFund, fund, t);
     }
   });
 
   // 2. ดึงยอด PVD เฉพาะส่วนตนเอง (pfSelf) จาก db.passiveIncomeData ของทุกเดือนในปีภาษีนั้น
   let pfSelfUsed = 0;
   let pfEmployerTotal = 0;
-  Object.keys(db.passiveIncomeData || {}).forEach(m => {
+  const pvdMonthlyBreakdown = [];
+  Object.keys(db.passiveIncomeData || {}).sort().forEach(m => {
     if (m.startsWith(targetYear + '-')) {
       const entry = db.passiveIncomeData[m] || {};
-      pfSelfUsed += Math.max(0, parseFloat(entry.pfSelf) || 0);
-      pfEmployerTotal += Math.max(0, parseFloat(entry.pfEmployer) || 0);
+      const selfVal = Math.max(0, parseFloat(entry.pfSelf) || 0);
+      const empVal = Math.max(0, parseFloat(entry.pfEmployer) || 0);
+      pfSelfUsed += selfVal;
+      pfEmployerTotal += empVal;
+      if (selfVal > 0 || empVal > 0) {
+        pvdMonthlyBreakdown.push({ month: m, pfSelf: selfVal, pfEmployer: empVal });
+      }
     }
   });
 
   rmfUsed = Math.max(0, rmfUsed);
   thaiEsgUsed = Math.max(0, thaiEsgUsed);
   insUsed = Math.max(0, insUsed);
+
+  const sortBucket = (bucket) => Object.values(bucket)
+    .filter(item => item.netAmount !== 0 || item.txList.length > 0)
+    .sort((a, b) => b.netAmount - a.netAmount);
+
+  const rmfList = sortBucket(rmfByFund);
+  const thaiEsgList = sortBucket(thaiEsgByFund);
+  const insList = sortBucket(insByFund);
 
   const isPvdOver15Pct = annualIncome > 0 && pfSelfUsed > (annualIncome * 0.15);
   const pvdSelfDeductible = Math.min(pfSelfUsed, pvdSelfMax);
@@ -381,6 +422,8 @@ function getTaxQuotaStats(yearStr) {
   const pvdWarning = isPvdOver15Pct
     ? `⚠️ PVD ส่วนตนเองเกินเพดาน 15% ของรายได้ (นับลดหย่อนสูงสุด ฿${formatNumber(pvdSelfMax)})`
     : '';
+
+  const rmfSourceCount = rmfList.length + (pfSelfUsed > 0 ? 1 : 0);
 
   return {
     year: targetYear,
@@ -396,7 +439,15 @@ function getTaxQuotaStats(yearStr) {
         used: retirementTotalUsed,
         cap: retirementCombinedCap,
         color: 'blue',
-        icon: 'fa-shield-halved'
+        icon: 'fa-shield-halved',
+        sourceCount: rmfSourceCount,
+        breakdown: {
+          funds: rmfList,
+          pvdSelfTotal: pfSelfUsed,
+          pvdEmployerTotal: pfEmployerTotal,
+          pvdMonths: pvdMonthlyBreakdown
+        },
+        emptyHint: 'ระบบจะดึงกองทุนที่มีคำว่า "RMF" จากแท็บ ประวัติซื้อขาย และดึง "PVD ส่วนตนเอง" จากแท็บ Passive Income อัตโนมัติ'
       },
       {
         id: 'thaiesg',
@@ -406,7 +457,12 @@ function getTaxQuotaStats(yearStr) {
         used: thaiEsgUsed,
         cap: thaiEsgMax,
         color: 'emerald',
-        icon: 'fa-leaf'
+        icon: 'fa-leaf',
+        sourceCount: thaiEsgList.length,
+        breakdown: {
+          funds: thaiEsgList
+        },
+        emptyHint: 'ระบบจะดึงกองทุนที่มีคำว่า "ThaiESG", "TESG" หรือ "ESG" จากแท็บ ประวัติซื้อขาย ในปีภาษีที่เลือก'
       },
       {
         id: 'ins',
@@ -416,7 +472,12 @@ function getTaxQuotaStats(yearStr) {
         used: insUsed,
         cap: insMax,
         color: 'rose',
-        icon: 'fa-heart-pulse'
+        icon: 'fa-heart-pulse',
+        sourceCount: insList.length,
+        breakdown: {
+          funds: insList
+        },
+        emptyHint: 'ระบบจะดึงรายการซื้อจากกองทุนในหมวด "มูลค่าสะสมประกัน" หรือที่มีคำว่า "ประกัน" / "LIFE" ในแท็บ ประวัติซื้อขาย'
       }
     ]
   };
@@ -436,9 +497,9 @@ function renderTaxQuotaTracker() {
   container.innerHTML = '';
 
   const colorMap = {
-    blue: { bar: 'bg-blue-600', badge: 'bg-blue-50 text-blue-700 border-blue-200', icon: 'text-blue-600' },
-    emerald: { bar: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: 'text-emerald-600' },
-    rose: { bar: 'bg-rose-500', badge: 'bg-rose-50 text-rose-700 border-rose-200', icon: 'text-rose-600' }
+    blue: { bar: 'bg-blue-600', badge: 'bg-blue-50 text-blue-700 border-blue-200', icon: 'text-blue-600', btn: 'text-blue-700 bg-white hover:bg-blue-50 border-blue-200' },
+    emerald: { bar: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: 'text-emerald-600', btn: 'text-emerald-700 bg-white hover:bg-emerald-50 border-emerald-200' },
+    rose: { bar: 'bg-rose-500', badge: 'bg-rose-50 text-rose-700 border-rose-200', icon: 'text-rose-600', btn: 'text-rose-700 bg-white hover:bg-rose-50 border-rose-200' }
   };
 
   stats.items.forEach(item => {
@@ -448,34 +509,44 @@ function renderTaxQuotaTracker() {
     const remaining = Math.max(0, item.cap - item.used);
     const isOver = item.used > item.cap;
     const theme = colorMap[item.color] || colorMap.blue;
+    const countLabel = item.sourceCount > 0 ? `(${item.sourceCount} แหล่ง)` : '(ยังไม่มีรายการ)';
 
     container.innerHTML += `
-      <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
-        <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1">
-          <div>
-            <p class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <i class="fa-solid ${item.icon} ${theme.icon}"></i>
-              <span>${item.label}</span>
-            </p>
-            <p class="text-[10px] text-slate-500 mt-0.5 sensitive-val">${item.sublabel}</p>
+      <div class="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between gap-2.5">
+        <div class="space-y-2.5">
+          <div class="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1">
+            <div>
+              <p class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                <i class="fa-solid ${item.icon} ${theme.icon}"></i>
+                <span>${item.label}</span>
+              </p>
+              <p class="text-[10px] text-slate-500 mt-0.5 sensitive-val">${item.sublabel}</p>
+            </div>
+            <div class="text-left sm:text-right">
+              <span class="text-xs font-mono font-bold tabular-nums text-slate-900 sensitive-val">฿${formatNumber(item.used)}</span>
+              <span class="text-[11px] font-mono tabular-nums text-slate-400"> / ฿${formatNumber(item.cap)}</span>
+              <span class="ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${isOver ? 'bg-amber-100 text-amber-800 border-amber-300' : theme.badge}">
+                ${isOver ? 'เกินเพดาน' : pct.toFixed(0) + '%'}
+              </span>
+            </div>
           </div>
-          <div class="text-left sm:text-right">
-            <span class="text-xs font-mono font-bold tabular-nums text-slate-900 sensitive-val">฿${formatNumber(item.used)}</span>
-            <span class="text-[11px] font-mono tabular-nums text-slate-400"> / ฿${formatNumber(item.cap)}</span>
-            <span class="ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${isOver ? 'bg-amber-100 text-amber-800 border-amber-300' : theme.badge}">
-              ${isOver ? 'เกินเพดาน' : pct.toFixed(0) + '%'}
+          <div class="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
+            <div class="${isOver ? 'bg-amber-500' : theme.bar} h-full rounded-full transition-all duration-500" style="width: ${pct.toFixed(1)}%"></div>
+          </div>
+          ${item.warning ? `<p class="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1 rounded-lg">${item.warning}</p>` : ''}
+          <div class="flex justify-between text-[11px] font-semibold">
+            <span class="text-slate-500">${remaining > 0 ? 'สิทธิ์คงเหลือที่ซื้อเพิ่มได้:' : 'ใช้สิทธิ์เต็มเพดานแล้ว'}</span>
+            <span class="font-mono tabular-nums sensitive-val ${remaining > 0 ? 'text-blue-700 font-bold' : 'text-emerald-600 font-bold'}">
+              ${remaining > 0 ? '฿' + formatNumber(remaining) : 'ครบ 100% ✓'}
             </span>
           </div>
         </div>
-        <div class="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
-          <div class="${isOver ? 'bg-amber-500' : theme.bar} h-full rounded-full transition-all duration-500" style="width: ${pct.toFixed(1)}%"></div>
-        </div>
-        ${item.warning ? `<p class="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1 rounded-lg">${item.warning}</p>` : ''}
-        <div class="flex justify-between text-[11px] font-semibold">
-          <span class="text-slate-500">${remaining > 0 ? 'สิทธิ์คงเหลือที่ซื้อเพิ่มได้:' : 'ใช้สิทธิ์เต็มเพดานแล้ว'}</span>
-          <span class="font-mono tabular-nums sensitive-val ${remaining > 0 ? 'text-blue-700 font-bold' : 'text-emerald-600 font-bold'}">
-            ${remaining > 0 ? '฿' + formatNumber(remaining) : 'ครบ 100% ✓'}
-          </span>
+
+        <div class="pt-2 border-t border-slate-200/80">
+          <button type="button" onclick="openTaxDetailModal('${item.id}')" class="w-full py-1.5 px-3 rounded-lg border text-[11px] font-bold transition-all flex items-center justify-center gap-1.5 ${theme.btn}">
+            <i class="fa-solid fa-magnifying-glass-dollar"></i>
+            <span>ดูรายละเอียดที่มา ${countLabel}</span>
+          </button>
         </div>
       </div>
     `;
@@ -485,6 +556,142 @@ function renderTaxQuotaTracker() {
     const overallPct = totalCap > 0 ? ((totalUsed / totalCap) * 100).toFixed(1) : '0.0';
     summaryEl.innerText = `ใช้สิทธิ์รวมแล้ว ฿${formatNumber(totalUsed)} / ฿${formatNumber(totalCap)} (${overallPct}%)`;
   }
+}
+
+// ================= TAX DETAIL MODAL =================
+function openTaxDetailModal(itemId) {
+  const modal = document.getElementById('tax-detail-modal');
+  const titleEl = document.getElementById('tax-modal-title');
+  const subtitleEl = document.getElementById('tax-modal-subtitle');
+  const bodyEl = document.getElementById('tax-modal-body');
+  const yearSelect = document.getElementById('tax-year-select');
+  if (!modal || !bodyEl) return;
+
+  const year = yearSelect ? yearSelect.value : String(new Date().getFullYear());
+  const stats = getTaxQuotaStats(year);
+  const item = stats.items.find(it => it.id === itemId);
+  if (!item) return;
+
+  if (titleEl) {
+    titleEl.innerHTML = `<i class="fa-solid ${item.icon} mr-2 text-blue-600"></i>${escapeHtml(item.label)}`;
+  }
+  if (subtitleEl) {
+    subtitleEl.innerHTML = `ปีภาษี <b>${escapeHtml(year)}</b> • ใช้สิทธิ์แล้ว <b class="sensitive-val">฿${formatNumber(item.used)}</b> / เพดาน <b class="sensitive-val">฿${formatNumber(item.cap)}</b>`;
+  }
+
+  let html = '';
+  const funds = (item.breakdown && item.breakdown.funds) || [];
+  const pvdMonths = (item.breakdown && item.breakdown.pvdMonths) || [];
+  const pvdSelfTotal = (item.breakdown && item.breakdown.pvdSelfTotal) || 0;
+  const pvdEmployerTotal = (item.breakdown && item.breakdown.pvdEmployerTotal) || 0;
+
+  if (funds.length === 0 && pvdMonths.length === 0) {
+    html = `
+      <div class="text-center py-8 px-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+        <i class="fa-regular fa-folder-open text-3xl text-slate-300"></i>
+        <p class="text-sm font-bold text-slate-600">ยังไม่มีรายการในปีภาษี ${escapeHtml(year)}</p>
+        <p class="text-xs text-slate-500 leading-relaxed">${escapeHtml(item.emptyHint || '')}</p>
+      </div>
+    `;
+  } else {
+    // ส่วนที่ 1: รายการจากกองทุน (Transactions)
+    if (funds.length > 0) {
+      const sectionTitle = item.id === 'rmf'
+        ? 'รายการกองทุน RMF (จากแท็บประวัติซื้อขาย)'
+        : item.id === 'thaiesg'
+          ? 'รายการกองทุน Thai ESG (จากแท็บประวัติซื้อขาย)'
+          : 'รายการประกันชีวิต / สะสมทรัพย์ (จากแท็บประวัติซื้อขาย)';
+
+      html += `
+        <div class="space-y-2">
+          <h4 class="text-xs font-extrabold text-slate-500 uppercase tracking-wide">${sectionTitle}</h4>
+          <div class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white">
+      `;
+
+      funds.forEach(f => {
+        const safeName = escapeHtml(f.name);
+        const safeSymbol = f.symbol ? `<span class="text-[10px] font-mono font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded">${escapeHtml(f.symbol)}</span>` : '';
+        const txCountTxt = f.sellCount > 0
+          ? `ซื้อ ${f.buyCount} ครั้ง • ขาย ${f.sellCount} ครั้ง`
+          : `ซื้อสะสม ${f.buyCount} ครั้ง`;
+
+        html += `
+          <div class="p-3.5 flex justify-between items-center gap-3 hover:bg-slate-50/70">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <p class="text-xs sm:text-sm font-bold text-slate-800 truncate">${safeName}</p>
+                ${safeSymbol}
+              </div>
+              <p class="text-[11px] text-slate-400 mt-0.5">${txCountTxt}</p>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="text-sm font-mono font-extrabold tabular-nums text-slate-900 sensitive-val">฿${formatNumber(f.netAmount)}</p>
+            </div>
+          </div>
+        `;
+      });
+
+      html += `</div></div>`;
+    }
+
+    // ส่วนที่ 2: รายการ PVD ส่วนตนเอง (เฉพาะหมวด rmf)
+    if (item.id === 'rmf') {
+      html += `
+        <div class="space-y-2">
+          <div class="flex justify-between items-center">
+            <h4 class="text-xs font-extrabold text-slate-500 uppercase tracking-wide">กองทุนสำรองเลี้ยงชีพ PVD ส่วนตนเอง (จากแท็บ Passive Income)</h4>
+            <span class="text-xs font-mono font-extrabold tabular-nums text-emerald-700 sensitive-val">รวม ฿${formatNumber(pvdSelfTotal)}</span>
+          </div>
+      `;
+
+      if (pvdMonths.length === 0) {
+        html += `
+          <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-500">
+            ยังไม่มีการบันทึก PVD ส่วนตนเองในปี ${escapeHtml(year)} (กรอกได้ที่แท็บ <b>Passive Income</b> ช่อง 3.1)
+          </div>
+        `;
+      } else {
+        html += `<div class="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white">`;
+        pvdMonths.forEach(pm => {
+          html += `
+            <div class="px-3.5 py-2.5 flex justify-between items-center text-xs hover:bg-slate-50/70">
+              <div>
+                <span class="font-bold text-slate-700">เดือน ${escapeHtml(pm.month)}</span>
+                ${pm.pfEmployer > 0 ? `<span class="text-[10px] text-slate-400 ml-2 sensitive-val">(นายจ้างสมทบ ฿${formatNumber(pm.pfEmployer)} — ไม่นับภาษี)</span>` : ''}
+              </div>
+              <span class="font-mono font-bold tabular-nums text-emerald-700 sensitive-val">฿${formatNumber(pm.pfSelf)}</span>
+            </div>
+          `;
+        });
+        html += `</div>`;
+      }
+
+      if (pvdEmployerTotal > 0) {
+        html += `
+          <div class="p-3 bg-slate-100/80 border border-slate-200 rounded-xl text-[11px] text-slate-600 flex justify-between items-center">
+            <span><i class="fa-solid fa-circle-info mr-1 text-slate-400"></i>ส่วนสมทบจากนายจ้างสะสมทั้งปี (ไม่นำมาคิดลดหย่อนภาษี)</span>
+            <span class="font-mono font-bold tabular-nums text-slate-700 sensitive-val">฿${formatNumber(pvdEmployerTotal)}</span>
+          </div>
+        `;
+      }
+
+      html += `</div>`;
+    }
+
+    if (item.warning) {
+      html += `<div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-800">${item.warning}</div>`;
+    }
+  }
+
+  bodyEl.innerHTML = html;
+  modal.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeTaxDetailModal() {
+  const modal = document.getElementById('tax-detail-modal');
+  if (modal) modal.classList.add('hidden');
+  document.body.style.overflow = '';
 }
 
 // ================= FEATURE 3.4: AI PORTFOLIO HEALTH CHECK =================
