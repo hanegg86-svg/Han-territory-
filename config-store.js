@@ -8,24 +8,31 @@ let db = {
   },
   funds: [],
   records: {},
-  transactions: [], 
+  transactions: [],
   planningSettings: {},
   allocationSettings: {},
   passiveIncomeData: {},
+  taxSettings: {
+    annualIncome: 0,
+    rmfCap: 500000,
+    thaiEsgCap: 300000,
+    insCap: 100000
+  },
   navRecords: {},
   unitRecords: {}
 };
 
 let myChart = null;
-let allocChart = null; 
-let trendChart = null; 
-let passiveChart = null; // ✅ เพิ่มตัวแปรสำหรับกราฟ Passive Income
+let allocChart = null;
+let trendChart = null;
+let passiveChart = null;
 let autoSaveTimer = null;
 let activeEntryMonth = '';
 let entryDirty = false;
-let currentTab = 'tab-compare'; 
+let currentTab = 'tab-compare';
 let renderUsingCarryForward = false;
 let selectedSubCatsForCompare = [];
+let entryCollapsedCats = {};
 
 const CHART_COLORS = [
   { border: '#2563eb', bg: 'rgba(37, 99, 235, 0.08)' },
@@ -56,6 +63,67 @@ function showToast(msg) {
   document.getElementById('toast-message').innerText = msg;
   toast.classList.add('show');
   setTimeout(() => toast.classList.remove('show'), 2500);
+}
+
+function copyTextFromElement(elId) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const text = (el.innerText || el.textContent || '').trim();
+  if (!text) return showToast('ยังไม่มีข้อความให้คัดลอก');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text)
+      .then(() => showToast('คัดลอกบทวิเคราะห์เรียบร้อยแล้ว'))
+      .catch(() => fallbackCopyText(text));
+  } else {
+    fallbackCopyText(text);
+  }
+}
+
+function fallbackCopyText(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand('copy');
+    showToast('คัดลอกบทวิเคราะห์เรียบร้อยแล้ว');
+  } catch (e) {
+    alert('ไม่สามารถคัดลอกข้อความอัตโนมัติได้');
+  }
+  document.body.removeChild(ta);
+}
+
+function applyTimeframePreset(startId, endId, preset, callbackFn) {
+  const allMonths = Object.keys(db.records || {}).sort();
+  const startEl = document.getElementById(startId);
+  const endEl = document.getElementById(endId);
+  if (!startEl || !endEl || allMonths.length === 0) return;
+
+  const latest = allMonths[allMonths.length - 1];
+  const [endY, endM] = latest.split('-').map(Number);
+  let targetStart = allMonths[0];
+
+  if (preset === 'ALL') {
+    targetStart = allMonths[0];
+  } else if (preset === 'YTD') {
+    const ytdPrefix = `${endY}-01`;
+    const firstInYear = allMonths.find(m => m >= ytdPrefix);
+    targetStart = firstInYear || allMonths[0];
+  } else {
+    const monthsBack = preset === '3M' ? 2 : preset === '6M' ? 5 : 11;
+    const totalM = (endY * 12 + endM) - monthsBack;
+    const y = Math.floor((totalM - 1) / 12);
+    const m = totalM - (y * 12);
+    const calcStart = `${y}-${String(m).padStart(2, '0')}`;
+    const firstValid = allMonths.find(mo => mo >= calcStart);
+    targetStart = firstValid || allMonths[0];
+  }
+
+  startEl.value = targetStart;
+  endEl.value = latest;
+  if (typeof callbackFn === 'function') callbackFn();
 }
 
 function checkEmptyState() {
@@ -153,6 +221,27 @@ async function updateStorageSizeDisplay() {
   if (barEl) barEl.style.width = '1%';
 }
 
+function ensureDbSchema() {
+  if(!db.transactions) db.transactions = [];
+  if(!db.planningSettings) db.planningSettings = {};
+  if(!db.allocationSettings) db.allocationSettings = {};
+  if(!db.passiveIncomeData) db.passiveIncomeData = {};
+  if(!db.taxSettings) {
+    db.taxSettings = { annualIncome: 0, rmfCap: 500000, thaiEsgCap: 300000, insCap: 100000 };
+  }
+  if(!db.navRecords) db.navRecords = {};
+  if(!db.unitRecords) db.unitRecords = {};
+
+  if (db.funds && db.funds.length > 0) {
+    db.funds = db.funds.map(f => {
+      if (!f.subCategories) { f.subCategories = []; }
+      if (f.units === undefined) f.units = 0;
+      if (f.symbol === undefined) f.symbol = f.name || '';
+      return f;
+    });
+  }
+}
+
 async function loadDB() {
   let saved = null;
   try {
@@ -178,21 +267,7 @@ async function loadDB() {
 
   if (saved) {
     db = saved;
-    if(!db.transactions) db.transactions = [];
-    if(!db.planningSettings) db.planningSettings = {};
-    if(!db.allocationSettings) db.allocationSettings = {};
-    if(!db.passiveIncomeData) db.passiveIncomeData = {};
-    if(!db.navRecords) db.navRecords = {};
-    if(!db.unitRecords) db.unitRecords = {};
-    
-    if (db.funds && db.funds.length > 0) {
-      db.funds = db.funds.map(f => {
-        if (!f.subCategories) { f.subCategories = []; }
-        if (f.units === undefined) f.units = 0;
-        if (f.symbol === undefined) f.symbol = f.name || '';
-        return f;
-      });
-    }
+    ensureDbSchema();
   }
   checkEmptyState();
   if (typeof loadPlanningSettings === 'function') {
@@ -216,13 +291,14 @@ async function factoryReset() {
     }
     localStorage.removeItem('ProWealthDB_v2');
     localStorage.removeItem('GEMINI_API_KEY');
+    localStorage.removeItem('PROWEALTH_PRIVACY_MODE');
     location.reload();
   }
 }
 
 // ================= BACKUP / RESTORE / EXPORT =================
 function backupToJson() {
-  const payload = { app: 'Pro Wealth Tracker PWA', version: 'v3.5.0', exportedAt: new Date().toISOString(), data: db };
+  const payload = { app: 'Pro Wealth Tracker PWA', version: 'v3.6.0', exportedAt: new Date().toISOString(), data: db };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -255,21 +331,7 @@ function restoreFromJson() {
         return;
       }
       db = restoreData;
-      if(!db.transactions) db.transactions = [];
-      if(!db.planningSettings) db.planningSettings = {};
-      if(!db.allocationSettings) db.allocationSettings = {};
-      if(!db.passiveIncomeData) db.passiveIncomeData = {};
-    if(!db.navRecords) db.navRecords = {};
-    if(!db.unitRecords) db.unitRecords = {};
-      
-      if (db.funds && db.funds.length > 0) {
-        db.funds = db.funds.map(f => {
-          if (!f.subCategories) { f.subCategories = []; }
-          if (f.units === undefined) f.units = 0;
-          if (f.symbol === undefined) f.symbol = f.name || '';
-          return f;
-        });
-      }
+      ensureDbSchema();
 
       saveDB();
       input.value = '';
@@ -312,7 +374,7 @@ function exportToExcel() {
 
   let txData = [["วันที่ทำรายการ", "ชื่อบัญชี/กองทุน", "ประเภทรายการ", "จำนวนเงิน (บาท)"]];
   const sortedTx = [...db.transactions].sort((a, b) => new Date(a.date) - new Date(b.date));
-  
+
   sortedTx.forEach(t => {
     const fund = db.funds.find(f => f.id === t.fundId);
     const fundName = fund ? `${fund.name} (${fund.symbol || ''})` : 'ไม่ทราบชื่อกองทุน';
@@ -335,7 +397,7 @@ function exportToExcel() {
   XLSX.utils.book_append_sheet(wb, ws3, "ประวัติการซื้อขาย");
   const ws4 = XLSX.utils.aoa_to_sheet(passData);
   XLSX.utils.book_append_sheet(wb, ws4, "Passive Income");
-  
+
   XLSX.writeFile(wb, "WealthTracker_Export_" + getCurrentMonth() + ".xlsx");
   showToast("Export Excel สำเร็จ!");
 }

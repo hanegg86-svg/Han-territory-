@@ -127,7 +127,7 @@ async function processImageWithGemini(event) {
         }
 
         let rawText = resData.candidates[0].content.parts[0].text.trim();
-        
+
         rawText = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
         const firstBrace = rawText.indexOf('{');
         const lastBrace = rawText.lastIndexOf('}');
@@ -171,9 +171,9 @@ async function processImageWithGemini(event) {
                 const fName = (f.name || '').toUpperCase().trim();
                 if (!fSymbol && !fName) return false;
 
-                return fSymbol === scannedCode || 
-                       fName === scannedCode || 
-                       scannedCode.startsWith(fSymbol) || 
+                return fSymbol === scannedCode ||
+                       fName === scannedCode ||
+                       scannedCode.startsWith(fSymbol) ||
                        fSymbol.startsWith(scannedCode);
               });
 
@@ -203,7 +203,7 @@ async function processImageWithGemini(event) {
     console.error("Process Error:", err);
     alert('เกิดข้อผิดพลาดในการประมวลผลรูปภาพ: ' + err.message);
   } finally {
-    event.target.value = ''; 
+    event.target.value = '';
   }
 }
 
@@ -305,7 +305,7 @@ async function processPassiveIncomeImageWithGemini(event) {
 
     if (yearVal && monthVal) {
       const formattedMonth = `${yearVal}-${String(monthVal).padStart(2, '0')}`;
-      
+
       const monthSelect = document.getElementById('passive-month-select');
       if (monthSelect) {
         let optionExists = false;
@@ -413,7 +413,6 @@ async function analyzeChartWithGemini(base64Data, statsText) {
   }
 }
 
-
 // ================= GEMINI AI NAV TREND & DIRECTION ANALYZER =================
 async function analyzeNavTrendWithGemini(base64Data, statsText) {
   const apiKey = getStoredApiKey();
@@ -469,6 +468,69 @@ async function analyzeNavTrendWithGemini(base64Data, statsText) {
   } catch (err) {
     console.error("Analyze NAV Error:", err);
     alert('เกิดข้อผิดพลาดในการวิเคราะห์กราฟ NAV: ' + err.message);
+    return null;
+  }
+}
+
+// ================= GEMINI AI PORTFOLIO HEALTH CHECK (FEATURE 3.4) =================
+async function analyzePortfolioHealthWithGemini(portfolioSummaryText) {
+  const apiKey = getStoredApiKey();
+  if (!apiKey) {
+    alert('กรุณากรอกและบันทึก Gemini API Key ในแท็บ "ตั้งค่า" ก่อนเปิดใช้งาน AI Portfolio Health Check ครับ');
+    switchTab('tab-setup');
+    return null;
+  }
+
+  const promptText = `
+    คุณคือที่ปรึกษาทางการเงินส่วนบุคคล (CFP) และผู้จัดการพอร์ตการลงทุนระดับ Executive
+    โปรดตรวจสอบสุขภาพพอร์ตการลงทุนโดยรวมจากข้อมูลจริงต่อไปนี้:
+
+    ${portfolioSummaryText}
+
+    กรุณาสรุปเป็น "Executive Brief ประจำเดือน" เป็นภาษาไทยที่กระชับ ตรงประเด็น อ่านง่ายบนมือถือ โดยแบ่งเป็น 4 หัวข้อ:
+    ## 1. 🩺 คะแนนสุขภาพพอร์ตและภาพรวม (Health Score / 100)
+    ประเมินคะแนนเต็ม 100 พร้อมสรุปจุดแข็งและจุดที่ควรระวังของพอร์ตปัจจุบัน
+
+    ## 2. 💧 สภาพคล่องและการกระจายความเสี่ยง (Liquidity & Concentration)
+    วิเคราะห์สัดส่วนสภาพคล่องทั้ง 4 กลุ่ม และความเบี่ยงเบนของประเภทย่อยเทียบเป้าหมาย (เตือนหากมีการกระจุกตัวสูงเกินไป)
+
+    ## 3. 💰 แผนเกษียณ กระแสเงินสด และสิทธิ์ลดหย่อนภาษี
+    ประเมินความคืบหน้าสู่เป้าหมายเกษียณ อัตราการออม/Passive Income และความคุ้มค่าของการใช้สิทธิ์ลดหย่อนภาษีในปีนี้
+
+    ## 4. ✅ 3 แอคชันที่ควรทำในเดือนนี้ (Top 3 Actionable Next Steps)
+    ระบุข้อปฏิบัติที่เป็นตัวเลขชัดเจน ทำได้จริงทันที 3 ข้อ
+
+    จัดรูปแบบด้วย Markdown อ่านง่าย ชัดเจน ไม่เยิ่นเย้อ
+  `;
+
+  try {
+    // ✅ ใช้ gemini-3.5-flash-lite ตรงตามที่กำหนด
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{
+          parts: [{ text: promptText }]
+        }]
+      })
+    });
+
+    const resData = await response.json();
+    if (resData.error) {
+      console.error("Gemini Health Check Error:", resData.error);
+      alert('Gemini Error: ' + resData.error.message);
+      return null;
+    }
+
+    if (!resData.candidates || !resData.candidates[0] || !resData.candidates[0].content || !resData.candidates[0].content.parts || !resData.candidates[0].content.parts[0]) {
+      alert('Gemini ไม่สามารถประมวลผลสุขภาพพอร์ตได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง');
+      return null;
+    }
+
+    return resData.candidates[0].content.parts[0].text;
+  } catch (err) {
+    console.error("Portfolio Health Check Error:", err);
+    alert('เกิดข้อผิดพลาดในการวิเคราะห์สุขภาพพอร์ต: ' + err.message);
     return null;
   }
 }

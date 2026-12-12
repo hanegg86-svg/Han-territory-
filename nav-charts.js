@@ -37,17 +37,13 @@ function getFundsWithNav() {
   const funds = db.funds || [];
   if (funds.length === 0) return [];
 
-  // กองทุนที่มี NAV คือ:
-  // 1. ไม่อยู่ในกลุ่ม high (เงินฝาก/สภาพคล่องสูง) และ ins (ประกัน)
-  // 2. หรือ มีการบันทึก units > 0
-  // 3. หรือ มีข้อมูลใน db.navRecords
   let filtered = funds.filter(f => {
     const isEligibleCat = (f.catId !== 'high' && f.catId !== 'ins');
     let hasUnits = (parseFloat(f.units) || 0) > 0;
     if (db.unitRecords) {
       hasUnits = hasUnits || Object.keys(db.unitRecords).some(m => (parseFloat(db.unitRecords[m][f.id]) || 0) > 0);
     }
-    
+
     let hasSavedNav = false;
     if (db.navRecords) {
       hasSavedNav = Object.keys(db.navRecords).some(m => (db.navRecords[m][f.id] || 0) > 0);
@@ -56,12 +52,20 @@ function getFundsWithNav() {
     return isEligibleCat || hasUnits || hasSavedNav;
   });
 
-  // ✅ Fallback: หากกรองแล้วไม่มีกองทุนที่เข้าเกณฑ์เลย ให้คืนค่ากองทุนทั้งหมดที่ผู้ใช้มีในระบบ เพื่อให้มีตัวเลือกแสดงเสมอ
   if (filtered.length === 0) {
     return funds;
   }
 
   return filtered;
+}
+
+function resetNavAIResultBox() {
+  const resultBox = document.getElementById('nav-ai-result-box');
+  const loadingEl = document.getElementById('nav-ai-loading');
+  const contentEl = document.getElementById('nav-ai-content');
+  if (resultBox) resultBox.classList.add('hidden');
+  if (loadingEl) loadingEl.classList.add('hidden');
+  if (contentEl) contentEl.innerHTML = '';
 }
 
 // เริ่มต้นแท็บกราฟ NAV (โหลดรายชื่อกองทุนและวันที่)
@@ -104,6 +108,9 @@ function initNavChartTab() {
 
 // วาดกราฟแนวโน้ม NAV และอัปเดตสถิติ
 function renderNavTrendChart() {
+  // รีเซ็ตผลวิเคราะห์ AI เก่าเมื่อเปลี่ยนกองทุนหรือช่วงเดือน
+  resetNavAIResultBox();
+
   const select = document.getElementById('nav-chart-fund-select');
   const startEl = document.getElementById('nav-chart-start');
   const endEl = document.getElementById('nav-chart-end');
@@ -124,7 +131,6 @@ function renderNavTrendChart() {
   }
 
   const allMonths = Object.keys(db.records || {}).sort();
-  // รวบรวมเดือนทั้งหมดที่มีข้อมูลในช่วงเวลา
   const filteredMonths = allMonths.filter(m => m >= startM && m <= endM);
 
   let navData = [];
@@ -170,27 +176,27 @@ function renderNavTrendChart() {
       summaryContainer.innerHTML = `
         <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm text-center">
           <p class="text-xs font-bold text-blue-600 mb-1">NAV ล่าสุด (${validMonths[validMonths.length - 1]})</p>
-          <h4 class="text-xl font-black text-slate-800">฿${latestNAV.toFixed(4)}</h4>
+          <h4 class="text-xl font-black tabular-nums text-slate-800">฿${latestNAV.toFixed(4)}</h4>
           <p class="text-[10px] text-slate-400 mt-0.5">บาท / หน่วย</p>
         </div>
         <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm text-center">
           <p class="text-xs font-bold text-slate-500 mb-1">การเปลี่ยนแปลงช่วงเวลา</p>
-          <h4 class="text-xl font-black ${isPos ? 'text-emerald-600' : 'text-rose-600'}">${isPos ? '+' : ''}${navDiff.toFixed(4)}</h4>
-          <p class="text-[10px] font-bold ${isPos ? 'text-emerald-600' : 'text-rose-600'} mt-0.5">${isPos ? '+' : ''}${navDiffPct.toFixed(2)}%</p>
+          <h4 class="text-xl font-black tabular-nums ${isPos ? 'text-emerald-600' : 'text-rose-600'}">${isPos ? '+' : ''}${navDiff.toFixed(4)}</h4>
+          <p class="text-[10px] font-bold tabular-nums ${isPos ? 'text-emerald-600' : 'text-rose-600'} mt-0.5">${isPos ? '▲ +' : '▼ '}${navDiffPct.toFixed(2)}%</p>
         </div>
         <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm text-center">
           <p class="text-xs font-bold text-emerald-600 mb-1"><i class="fa-solid fa-arrow-trend-up mr-1"></i>จุดสูงสุด (High)</p>
-          <h4 class="text-xl font-black text-slate-800">฿${maxNAV.toFixed(4)}</h4>
+          <h4 class="text-xl font-black tabular-nums text-slate-800">฿${maxNAV.toFixed(4)}</h4>
           <p class="text-[10px] text-slate-400 mt-0.5">ณ เดือน ${maxMonth}</p>
         </div>
         <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm text-center">
           <p class="text-xs font-bold text-rose-600 mb-1"><i class="fa-solid fa-arrow-trend-down mr-1"></i>จุดต่ำสุด (Low)</p>
-          <h4 class="text-xl font-black text-slate-800">฿${minNAV.toFixed(4)}</h4>
+          <h4 class="text-xl font-black tabular-nums text-slate-800">฿${minNAV.toFixed(4)}</h4>
           <p class="text-[10px] text-slate-400 mt-0.5">ณ เดือน ${minMonth}</p>
         </div>
         <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm text-center">
           <p class="text-xs font-bold text-purple-600 mb-1">เทียบจุดสูงสุด (Peak)</p>
-          <h4 class="text-xl font-black ${drawdownPct >= 0 ? 'text-emerald-600' : 'text-purple-700'}">${drawdownPct >= 0 ? 'จุดสูงสุดใหม่!' : drawdownPct.toFixed(2) + '%'}</h4>
+          <h4 class="text-xl font-black tabular-nums ${drawdownPct >= 0 ? 'text-emerald-600' : 'text-purple-700'}">${drawdownPct >= 0 ? 'จุดสูงสุดใหม่!' : drawdownPct.toFixed(2) + '%'}</h4>
           <p class="text-[10px] text-slate-400 mt-0.5">Drawdown จากยอดดอย</p>
         </div>
       `;
@@ -201,7 +207,6 @@ function renderNavTrendChart() {
   const ctx = canvas.getContext('2d');
   if (navTrendChart) navTrendChart.destroy();
 
-  // สร้าง Gradient สวยงาม
   const gradient = ctx.createLinearGradient(0, 0, 0, 350);
   gradient.addColorStop(0, 'rgba(59, 130, 246, 0.25)');
   gradient.addColorStop(1, 'rgba(59, 130, 246, 0.00)');
@@ -265,7 +270,6 @@ function renderNavTrendChart() {
     }
   });
 
-  // แสดงผลตารางประวัติค่า NAV
   renderNavHistoryTable(filteredMonths, navData, maxNAV);
 }
 
@@ -280,7 +284,6 @@ function renderNavHistoryTable(months, navValues, maxNAV) {
     return;
   }
 
-  // เรียงลำดับจากเดือนล่าสุดลงไปเดือนเก่าสุด
   let prevNav = null;
   let rows = [];
 
@@ -304,7 +307,6 @@ function renderNavHistoryTable(months, navValues, maxNAV) {
     if (nav !== null) prevNav = nav;
   }
 
-  // กลับลำดับให้เดือนล่าสุดอยู่บนสุด
   rows.reverse();
 
   rows.forEach(r => {
@@ -315,11 +317,11 @@ function renderNavHistoryTable(months, navValues, maxNAV) {
     if (r.diff !== null) {
       const isUp = r.diff > 0;
       if (Math.abs(r.diff) < 0.0001) {
-        diffHtml = `<span class="text-slate-500 font-bold font-mono">0.0000 (0.00%)</span>`;
+        diffHtml = `<span class="text-slate-500 font-bold font-mono tabular-nums">0.0000 (0.00%)</span>`;
       } else if (isUp) {
-        diffHtml = `<span class="text-emerald-600 font-bold font-mono">+${r.diff.toFixed(4)} (+${r.diffPct.toFixed(2)}%)</span>`;
+        diffHtml = `<span class="text-emerald-600 font-bold font-mono tabular-nums">+${r.diff.toFixed(4)} (+${r.diffPct.toFixed(2)}%)</span>`;
       } else {
-        diffHtml = `<span class="text-rose-600 font-bold font-mono">${r.diff.toFixed(4)} (${r.diffPct.toFixed(2)}%)</span>`;
+        diffHtml = `<span class="text-rose-600 font-bold font-mono tabular-nums">${r.diff.toFixed(4)} (${r.diffPct.toFixed(2)}%)</span>`;
       }
     }
 
@@ -328,16 +330,16 @@ function renderNavHistoryTable(months, navValues, maxNAV) {
       if (Math.abs(r.diffFromHigh) < 0.01) {
         highHtml = `<span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded text-[10px] font-bold">⭐ All-Time High</span>`;
       } else {
-        highHtml = `<span class="text-slate-600 font-mono">${r.diffFromHigh.toFixed(2)}%</span>`;
+        highHtml = `<span class="text-slate-600 font-mono tabular-nums">${r.diffFromHigh.toFixed(2)}%</span>`;
       }
     }
 
     tbody.innerHTML += `
       <tr class="border-b border-slate-100 hover:bg-slate-50/70 transition-colors">
         <td class="p-3 font-bold text-slate-900">${r.month}</td>
-        <td class="p-3 text-right font-mono font-bold text-blue-700">${navText}</td>
-        <td class="p-3 text-right font-mono">${diffHtml}</td>
-        <td class="p-3 text-right font-mono">${highHtml}</td>
+        <td class="p-3 text-right font-mono tabular-nums font-bold text-blue-700">${navText}</td>
+        <td class="p-3 text-right font-mono tabular-nums">${diffHtml}</td>
+        <td class="p-3 text-right font-mono tabular-nums">${highHtml}</td>
       </tr>
     `;
   });
@@ -367,11 +369,9 @@ async function triggerAINavAnalysis() {
   if (btn) btn.disabled = true;
 
   try {
-    // 1. ดึงภาพ Base64 ของกราฟ NAV ปัจจุบัน
     const chartBase64Url = navTrendChart.toBase64Image('image/png', 1);
     const base64Data = chartBase64Url.split(',')[1];
 
-    // 2. รวบรวมสถิติเชิงลึกประกอบการวิเคราะห์
     const allMonths = Object.keys(db.records || {}).sort();
     const filteredMonths = allMonths.filter(m => m >= startM && m <= endM);
 
@@ -398,7 +398,6 @@ async function triggerAINavAnalysis() {
     const diffPct = startItem.nav > 0 ? ((diff / startItem.nav) * 100).toFixed(2) : '0';
     const drawdownPct = maxVal > 0 ? (((latestItem.nav - maxVal) / maxVal) * 100).toFixed(2) : '0';
 
-    // ดึงประวัติ 3 เดือนล่าสุด
     const recentHistory = navList.slice(-4).map(item => `- เดือน ${item.month}: NAV ฿${item.nav.toFixed(4)}`).join('\n');
 
     const statsText = `
@@ -414,7 +413,7 @@ async function triggerAINavAnalysis() {
 ${recentHistory}
     `;
 
-    // 3. ส่งวิเคราะห์ผ่าน Gemini API (ใช้ gemini-3.5-flash-lite)
+    // ✅ ส่งวิเคราะห์ผ่าน Gemini API (ใช้ gemini-3.5-flash-lite)
     const analysisResult = await analyzeNavTrendWithGemini(base64Data, statsText);
 
     if (analysisResult && contentEl) {
@@ -432,16 +431,5 @@ ${recentHistory}
   } finally {
     if (loadingEl) loadingEl.classList.add('hidden');
     if (btn) btn.disabled = false;
-  }
-}
-
-// ✅ เริ่มต้นดึงข้อมูลทันทีเมื่อโหลดสคริปต์เสร็จ
-if (typeof window !== 'undefined') {
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-      setTimeout(() => { if (typeof initNavChartTab === 'function') initNavChartTab(); }, 250);
-    });
-  } else {
-    setTimeout(() => { if (typeof initNavChartTab === 'function') initNavChartTab(); }, 250);
   }
 }

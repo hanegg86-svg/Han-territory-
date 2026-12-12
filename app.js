@@ -84,6 +84,37 @@ function installPWA() {
   }
 }
 
+// ================= PRIVACY MODE (ซ่อนยอดเงิน) =================
+function applyPrivacyModeState() {
+  const isPrivate = localStorage.getItem('PROWEALTH_PRIVACY_MODE') === '1';
+  document.body.classList.toggle('privacy-mode', isPrivate);
+  const icon = document.getElementById('privacy-toggle-icon');
+  const label = document.getElementById('privacy-toggle-label');
+  const btn = document.getElementById('btn-privacy-toggle');
+  if (icon) {
+    icon.className = isPrivate ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye';
+  }
+  if (label) {
+    label.innerText = isPrivate ? 'กำลังซ่อนยอด' : 'ซ่อนยอดเงิน';
+  }
+  if (btn) {
+    if (isPrivate) {
+      btn.classList.add('bg-slate-800', 'text-white', 'border-slate-700');
+      btn.classList.remove('bg-slate-100', 'text-slate-600', 'border-slate-200');
+    } else {
+      btn.classList.remove('bg-slate-800', 'text-white', 'border-slate-700');
+      btn.classList.add('bg-slate-100', 'text-slate-600', 'border-slate-200');
+    }
+  }
+}
+
+function togglePrivacyMode() {
+  const current = localStorage.getItem('PROWEALTH_PRIVACY_MODE') === '1';
+  localStorage.setItem('PROWEALTH_PRIVACY_MODE', current ? '0' : '1');
+  applyPrivacyModeState();
+  showToast(current ? 'แสดงตัวเลขพอร์ตตามปกติ' : 'เปิดโหมดซ่อนยอดเงินแล้ว (แตะที่ตัวเลขเพื่อดูชั่วคราว)');
+}
+
 // ================= TAB ROUTING & CONTROLLER =================
 function switchTab(tabId) {
   if (typeof currentTab !== 'undefined' && currentTab === 'tab-entry' && tabId !== 'tab-entry' && entryDirty) {
@@ -91,50 +122,54 @@ function switchTab(tabId) {
     saveEntryMonth(activeEntryMonth, { silent: true });
   }
   if (typeof currentTab !== 'undefined') currentTab = tabId;
-  
+
   document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
   document.querySelectorAll('[id^="btn-tab-"]').forEach(btn => {
-    btn.classList.remove('bg-white', 'shadow-sm', 'text-blue-700');
-    btn.classList.add('text-slate-600');
+    btn.classList.remove('bg-blue-600', 'text-white', 'shadow-md', 'shadow-blue-200');
+    btn.classList.add('text-slate-600', 'hover:bg-white/80', 'hover:text-slate-900');
   });
-  
+
   const activeContent = document.getElementById(tabId);
   if(activeContent) activeContent.classList.remove('hidden');
-  
+
   const activeBtn = document.getElementById('btn-' + tabId);
   if(activeBtn) {
-    activeBtn.classList.add('bg-white', 'shadow-sm', 'text-blue-700');
-    activeBtn.classList.remove('text-slate-600');
+    activeBtn.classList.add('bg-blue-600', 'text-white', 'shadow-md', 'shadow-blue-200');
+    activeBtn.classList.remove('text-slate-600', 'hover:bg-white/80', 'hover:text-slate-900');
+    if (typeof activeBtn.scrollIntoView === 'function') {
+      activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
   }
 
-  if (tabId === 'tab-setup') { renderSetupTab(); updateApiKeyStatusBadge(); }
-  if (tabId === 'tab-entry') initEntryTab();
-  if (tabId === 'tab-compare') initCompareTab();
-  if (tabId === 'tab-charts') initChartsTab();
-  if (tabId === 'tab-nav') initNavChartTab();
-  if (tabId === 'tab-planning') initPlanningTab();
-  if (tabId === 'tab-transactions') initTransactionsTab();
-  if (tabId === 'tab-allocation') initAllocationTab();
-  if (tabId === 'tab-passive') initPassiveIncomeTab(); // ✅ เพิ่มบรรทัดนี้
+  if (tabId === 'tab-setup') { if (typeof renderSetupTab === 'function') renderSetupTab(); updateApiKeyStatusBadge(); }
+  if (tabId === 'tab-entry' && typeof initEntryTab === 'function') initEntryTab();
+  if (tabId === 'tab-compare' && typeof initCompareTab === 'function') initCompareTab();
+  if (tabId === 'tab-charts' && typeof initChartsTab === 'function') initChartsTab();
+  if (tabId === 'tab-nav' && typeof initNavChartTab === 'function') initNavChartTab();
+  if (tabId === 'tab-planning' && typeof initPlanningTab === 'function') initPlanningTab();
+  if (tabId === 'tab-transactions' && typeof initTransactionsTab === 'function') initTransactionsTab();
+  if (tabId === 'tab-allocation' && typeof initAllocationTab === 'function') initAllocationTab();
+  if (tabId === 'tab-passive' && typeof initPassiveIncomeTab === 'function') initPassiveIncomeTab();
 }
 
 function refreshCurrentTab() {
   checkEmptyState();
   if (typeof currentTab !== 'undefined') {
-    if (currentTab === 'tab-setup') { renderSetupTab(); updateApiKeyStatusBadge(); }
-    if (currentTab === 'tab-entry') initEntryTab();
-    if (currentTab === 'tab-compare') initCompareTab();
-    if (currentTab === 'tab-charts') initChartsTab();
-    if (currentTab === 'tab-nav') initNavChartTab();
-    if (currentTab === 'tab-planning') initPlanningTab();
-    if (currentTab === 'tab-transactions') initTransactionsTab();
-    if (currentTab === 'tab-allocation') initAllocationTab();
-    if (currentTab === 'tab-passive') initPassiveIncomeTab(); // ✅ เพิ่มบรรทัดนี้
+    if (currentTab === 'tab-setup') { if (typeof renderSetupTab === 'function') renderSetupTab(); updateApiKeyStatusBadge(); }
+    if (currentTab === 'tab-entry' && typeof initEntryTab === 'function') initEntryTab();
+    if (currentTab === 'tab-compare' && typeof initCompareTab === 'function') initCompareTab();
+    if (currentTab === 'tab-charts' && typeof initChartsTab === 'function') initChartsTab();
+    if (currentTab === 'tab-nav' && typeof initNavChartTab === 'function') initNavChartTab();
+    if (currentTab === 'tab-planning' && typeof initPlanningTab === 'function') initPlanningTab();
+    if (currentTab === 'tab-transactions' && typeof initTransactionsTab === 'function') initTransactionsTab();
+    if (currentTab === 'tab-allocation' && typeof initAllocationTab === 'function') initAllocationTab();
+    if (currentTab === 'tab-passive' && typeof initPassiveIncomeTab === 'function') initPassiveIncomeTab();
   }
 }
 
 // ================= APP INITIALIZATION =================
 document.addEventListener('DOMContentLoaded', async () => {
+  applyPrivacyModeState();
   await loadDB();
   switchTab('tab-compare');
 });

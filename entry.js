@@ -5,6 +5,8 @@ function initEntryTab() {
     if (!mInput.value) mInput.value = getCurrentMonth();
     activeEntryMonth = mInput.value;
   }
+  const searchInput = document.getElementById('entry-search-input');
+  if (searchInput) searchInput.value = '';
   entryDirty = false;
   renderUsingCarryForward = false;
   renderEntryForm();
@@ -22,6 +24,46 @@ function changeEntryMonth() {
   renderEntryForm();
 }
 
+function toggleEntryCategory(catId) {
+  entryCollapsedCats[catId] = !entryCollapsedCats[catId];
+  const grid = document.getElementById(`entry-cat-grid-${catId}`);
+  const chevron = document.getElementById(`entry-cat-chevron-${catId}`);
+  if (grid) grid.classList.toggle('hidden', !!entryCollapsedCats[catId]);
+  if (chevron) chevron.classList.toggle('rotate-180', !entryCollapsedCats[catId]);
+}
+
+function filterEntryFunds() {
+  const searchEl = document.getElementById('entry-search-input');
+  const query = (searchEl ? searchEl.value : '').trim().toLowerCase();
+  const cards = document.querySelectorAll('.entry-fund-card');
+  let visibleCount = 0;
+
+  cards.forEach(card => {
+    const searchText = (card.getAttribute('data-search') || '').toLowerCase();
+    const isMatch = !query || searchText.includes(query);
+    card.classList.toggle('hidden', !isMatch);
+    if (isMatch) visibleCount++;
+  });
+
+  // แสดง/ซ่อนหมวดหมู่ตามผลการค้นหา และกางหมวดที่เจอผลลัพธ์ออกอัตโนมัติ
+  document.querySelectorAll('.entry-cat-section').forEach(section => {
+    const catId = section.getAttribute('data-catid');
+    const visibleInCat = section.querySelectorAll('.entry-fund-card:not(.hidden)').length;
+    section.classList.toggle('hidden', visibleInCat === 0);
+    if (query && visibleInCat > 0) {
+      const grid = document.getElementById(`entry-cat-grid-${catId}`);
+      const chevron = document.getElementById(`entry-cat-chevron-${catId}`);
+      if (grid) grid.classList.remove('hidden');
+      if (chevron) chevron.classList.add('rotate-180');
+    }
+  });
+
+  const emptySearchEl = document.getElementById('entry-search-empty');
+  if (emptySearchEl) {
+    emptySearchEl.classList.toggle('hidden', visibleCount > 0 || !query);
+  }
+}
+
 function getDisplayDataForMonth(month) {
   if (!db.records) db.records = {};
   if (db.records[month]) { renderUsingCarryForward = false; return db.records[month]; }
@@ -37,13 +79,11 @@ function getDisplayDataForMonth(month) {
 function getFundUnitsForMonth(fundId, month) {
   if (!fundId || !month) return 0;
 
-  // 1. ตรวจสอบใน db.unitRecords ของเดือนนั้นโดยตรง
   if (db.unitRecords && db.unitRecords[month] && db.unitRecords[month][fundId] !== undefined) {
     const u = parseFloat(db.unitRecords[month][fundId]);
     if (!isNaN(u) && u > 0) return u;
   }
 
-  // 2. หากยังไม่มีในเดือนนั้น ให้ค้นหาหน่วยลงทุนของเดือนก่อนหน้าล่าสุดที่มีการบันทึกไว้
   const sortedRecordedMonths = Object.keys(db.unitRecords || {})
     .filter(m => m < month && db.unitRecords[m] && parseFloat(db.unitRecords[m][fundId]) > 0)
     .sort();
@@ -53,7 +93,6 @@ function getFundUnitsForMonth(fundId, month) {
     return parseFloat(db.unitRecords[lastMonth][fundId]) || 0;
   }
 
-  // 3. Fallback: ถ้ายังไม่มีประวัติใน unitRecords เลย ให้ใช้ f.units เริ่มต้น
   const fund = (db.funds || []).find(f => f.id === fundId);
   return fund ? (parseFloat(fund.units) || 0) : 0;
 }
@@ -102,7 +141,7 @@ function renderEntryForm() {
   const summaryPanel = document.getElementById('entry-summary-panel');
   if(!container) return;
   container.innerHTML = '';
-  
+
   if (!db.funds || db.funds.length === 0) {
     if(warning) warning.classList.add('hidden');
     if(summaryPanel) summaryPanel.classList.add('hidden');
@@ -112,7 +151,7 @@ function renderEntryForm() {
   if(summaryPanel) summaryPanel.classList.remove('hidden');
 
   const currentData = getDisplayDataForMonth(month);
-  
+
   const sortedMonths = Object.keys(db.records || {}).filter(m => m < month).sort();
   let prevMonthData = {};
   if (sortedMonths.length > 0) {
@@ -127,20 +166,31 @@ function renderEntryForm() {
   Object.values(db.categories || {}).forEach(cat => {
     const catFunds = (db.funds || []).filter(f => f.catId === cat.id);
     if (catFunds.length === 0) return;
+
+    const isCollapsed = !!entryCollapsedCats[cat.id];
     let html = `
-      <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-        <h3 class="font-bold text-${cat.color}-600 mb-4 uppercase tracking-wide">${escapeHtml(cat.name)}</h3>
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">`;
-    
+      <div class="entry-cat-section bg-white p-5 rounded-2xl border border-slate-200 shadow-sm" data-catid="${cat.id}">
+        <button type="button" onclick="toggleEntryCategory('${cat.id}')" class="w-full flex justify-between items-center text-left group">
+          <div class="flex items-center space-x-2.5">
+            <h3 class="font-bold text-${cat.color}-600 uppercase tracking-wide text-sm">${escapeHtml(cat.name)}</h3>
+            <span class="text-[11px] font-bold bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">${catFunds.length} รายการ</span>
+          </div>
+          <div class="flex items-center space-x-3">
+            <span id="entry-accordion-subtotal-${cat.id}" class="text-sm font-mono font-bold tabular-nums text-slate-700 sensitive-val">฿0.00</span>
+            <i id="entry-cat-chevron-${cat.id}" class="fa-solid fa-chevron-down text-slate-400 text-xs transition-transform duration-200 ${isCollapsed ? '' : 'rotate-180'}"></i>
+          </div>
+        </button>
+        <div id="entry-cat-grid-${cat.id}" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-4 ${isCollapsed ? 'hidden' : ''}">`;
+
     catFunds.forEach(f => {
       let val = currentData[f.id] !== undefined ? currentData[f.id] : '';
       const displayVal = val !== '' ? formatNumber(val) : '';
-      
+
       const currentAmount = parseLocalNumber(val);
       const prevAmount = prevMonthData[f.id] !== undefined ? prevMonthData[f.id] : 0;
       const fundDiff = currentAmount - prevAmount;
       const fundPct = prevAmount !== 0 ? (fundDiff / prevAmount) * 100 : 0;
-      
+
       let diffHtml = '';
       if (sortedMonths.length === 0 && prevAmount === 0 && currentAmount === 0) {
         diffHtml = `<span class="text-slate-400">เทียบเดือนก่อน: 0.00 บ.</span>`;
@@ -148,7 +198,7 @@ function renderEntryForm() {
         const isPos = fundDiff >= 0;
         const sign = isPos ? '+' : '';
         const colorClass = isPos ? 'text-emerald-600 font-bold' : 'text-rose-600 font-bold';
-        diffHtml = `เทียบเดือนก่อน: <span class="${colorClass}">${sign}${formatNumber(fundDiff)} บ. (${sign}${fundPct.toFixed(2)}%)</span>`;
+        diffHtml = `เทียบเดือนก่อน: <span class="${colorClass} sensitive-val">${sign}${formatNumber(fundDiff)} บ. (${sign}${fundPct.toFixed(2)}%)</span>`;
       }
 
       const unitsVal = getFundUnitsForMonth(f.id, month);
@@ -163,46 +213,47 @@ function renderEntryForm() {
           calculatedNav = db.navRecords[lastM][f.id];
         }
       }
-      
+
       const showNavAndUnits = (cat.id !== 'high' && cat.id !== 'ins');
 
       const safeFundName = escapeHtml(f.name);
       const safeFundSymbol = escapeHtml(f.symbol || f.name);
+      const searchAttr = escapeHtml(`${f.name || ''} ${f.symbol || ''} ${cat.name || ''}`);
 
       html += `
-        <div class="bg-slate-50 p-3.5 rounded-lg border border-slate-200 relative space-y-2">
-          <div class="flex justify-between items-center">
+        <div class="entry-fund-card bg-slate-50 p-3.5 rounded-xl border border-slate-200 relative space-y-2 hover:border-blue-300 transition-colors" data-search="${searchAttr}">
+          <div class="flex justify-between items-center gap-2">
             <label class="block text-xs font-bold text-slate-800 truncate">${safeFundName}</label>
-            <span class="text-[10px] font-mono font-bold bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded">${safeFundSymbol}</span>
+            <span class="text-[10px] font-mono font-bold bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded shrink-0">${safeFundSymbol}</span>
           </div>
-          
+
           ${showNavAndUnits ? `
-          <div class="grid grid-cols-2 gap-2 bg-white p-2 rounded border border-slate-200">
+          <div class="grid grid-cols-2 gap-2 bg-white p-2 rounded-lg border border-slate-200">
             <div>
               <label class="block text-[10px] font-bold text-slate-500">NAV (บาท)</label>
               <input type="number" step="0.0001" id="entry-nav-${f.id}" value="${calculatedNav}" placeholder="0.0000"
                      oninput="autoCalcMonthlyFund('${f.id}', 'nav')"
-                     class="w-full border border-slate-200 rounded p-1 text-xs font-mono font-semibold text-slate-700 outline-none">
+                     class="w-full border border-slate-200 rounded p-1 text-xs font-mono tabular-nums font-semibold text-slate-700 outline-none focus:border-blue-400">
             </div>
             <div>
               <label class="block text-[10px] font-bold text-slate-500">จำนวนหน่วย</label>
               <input type="number" step="0.0001" id="entry-units-${f.id}" value="${unitsVal || ''}" placeholder="0.0000"
                      oninput="autoCalcMonthlyFund('${f.id}', 'units')"
-                     class="w-full border border-slate-200 rounded p-1 text-xs font-mono font-semibold text-slate-700 outline-none">
+                     class="w-full border border-slate-200 rounded p-1 text-xs font-mono tabular-nums font-semibold text-slate-700 outline-none focus:border-blue-400">
             </div>
           </div>
           ` : ''}
 
           <div>
             <label class="block text-[10px] font-bold text-blue-700">รวมมูลค่าทั้งหมด (บาท)</label>
-            <input type="text" inputmode="decimal" id="entry-${f.id}" value="${displayVal}" placeholder="0.00" 
+            <input type="text" inputmode="decimal" id="entry-${f.id}" value="${displayVal}" placeholder="0.00"
                    oninput="autoCalcMonthlyFund('${f.id}', 'total')"
                    onblur="this.value = formatNumber(parseLocalNumber(this.value))"
                    onfocus="this.select()"
-                   class="w-full p-2 border border-blue-300 bg-blue-50/50 rounded outline-none focus:border-blue-500 text-sm font-mono font-bold text-blue-900 text-right transition-all">
+                   class="w-full p-2 border border-blue-300 bg-blue-50/50 rounded-lg outline-none focus:border-blue-500 text-sm font-mono tabular-nums font-bold text-blue-900 text-right transition-all sensitive-val">
           </div>
 
-          <div class="text-[11px] mt-1 font-mono flex justify-between items-center text-slate-500" id="fund-diff-${f.id}">
+          <div class="text-[11px] mt-1 font-mono tabular-nums flex justify-between items-center text-slate-500" id="fund-diff-${f.id}">
             ${diffHtml}
           </div>
 
@@ -234,13 +285,15 @@ function updateEntryTotals() {
   Object.keys(catTotals).forEach(cat => {
     const e = document.getElementById(`entry-cat-total-${cat}`);
     if(e) e.innerText = '฿' + formatNumber(catTotals[cat]);
+    const sub = document.getElementById(`entry-accordion-subtotal-${cat}`);
+    if(sub) sub.innerText = '฿' + formatNumber(catTotals[cat]);
   });
 
   const currentMonth = activeEntryMonth || getCurrentMonth();
   const sortedMonths = Object.keys(db.records || {}).filter(m => m < currentMonth).sort();
   let prevTotal = 0;
   let prevData = {};
-  
+
   if (sortedMonths.length > 0) {
     const prevMonth = sortedMonths[sortedMonths.length - 1];
     prevData = db.records[prevMonth] || {};
@@ -259,7 +312,7 @@ function updateEntryTotals() {
       const isPos = diff >= 0;
       const sign = isPos ? '+' : '';
       const colorClass = isPos ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold';
-      diffEl.innerHTML = `เทียบเดือนก่อน: <span class="${colorClass}">${sign}${formatNumber(diff)} บาท (${sign}${pct.toFixed(2)}%)</span>`;
+      diffEl.innerHTML = `เทียบเดือนก่อน: <span class="${colorClass} sensitive-val">${sign}${formatNumber(diff)} บาท (${sign}${pct.toFixed(2)}%)</span>`;
     }
   }
 
@@ -278,7 +331,7 @@ function updateEntryTotals() {
         const isPos = fundDiff >= 0;
         const sign = isPos ? '+' : '';
         const colorClass = isPos ? 'text-emerald-600 font-bold' : 'text-rose-600 font-bold';
-        diffContainer.innerHTML = `เทียบเดือนก่อน: <span class="${colorClass}">${sign}${formatNumber(fundDiff)} บ. (${sign}${fundPct.toFixed(2)}%)</span>`;
+        diffContainer.innerHTML = `เทียบเดือนก่อน: <span class="${colorClass} sensitive-val">${sign}${formatNumber(fundDiff)} บ. (${sign}${fundPct.toFixed(2)}%)</span>`;
       }
     }
   });
@@ -312,7 +365,7 @@ function saveEntryMonth(month, { showToastFlag = true, silent = false } = {}) {
   if (!db.navRecords[month]) db.navRecords[month] = {};
   if (!db.unitRecords) db.unitRecords = {};
   if (!db.unitRecords[month]) db.unitRecords[month] = {};
-  
+
   db.funds.forEach(f => {
     const input = document.getElementById(`entry-${f.id}`);
     if (input) db.records[month][f.id] = parseLocalNumber(input.value);

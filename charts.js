@@ -5,8 +5,8 @@ const chartValueLabelsPlugin = {
     if(chart.config.type !== 'line' || chart.canvas.id !== 'individualChart') return;
     const ctx = chart.ctx;
     const labelCount = chart.data.labels.length;
-    const showAll = labelCount <= 12; 
-    
+    const showAll = labelCount <= 12;
+
     ctx.save();
     ctx.font = '10px sans-serif';
     ctx.textAlign = 'center';
@@ -19,7 +19,7 @@ const chartValueLabelsPlugin = {
         if (!showAll && index !== labelCount - 1 && index % Math.ceil(labelCount / 6) !== 0) return;
         const value = dataset.data[index];
         if (value > 0) {
-          const displayVal = value >= 1000000 ? (value / 1000000).toFixed(1) + 'M' 
+          const displayVal = value >= 1000000 ? (value / 1000000).toFixed(1) + 'M'
                            : value >= 1000 ? (value / 1000).toFixed(0) + 'k' : value;
           ctx.fillStyle = dataset.borderColor;
           ctx.fillText(displayVal, point.x, point.y - 8);
@@ -36,7 +36,10 @@ function getAllUniqueSubCategories() {
   let subs = new Set();
   (db.funds || []).forEach(f => {
     if(f.subCategories && f.subCategories.length > 0) {
-      f.subCategories.forEach(s => subs.add(s.name.trim()));
+      f.subCategories.forEach(s => {
+        const clean = (s.name || '').trim();
+        if (clean) subs.add(clean);
+      });
     }
   });
   return Array.from(subs).sort();
@@ -52,13 +55,13 @@ function isAutoCostSavingsFund(fund) {
     return false;
   }
 
-  return name.includes('ออมทรัพย์') || name.includes('เผื่อเรียก') || 
+  return name.includes('ออมทรัพย์') || name.includes('เผื่อเรียก') ||
          symbol.includes('ออมทรัพย์') || symbol.includes('เผื่อเรียก');
 }
 
 function calculateCumulativeCost(fundId, targetMonth) {
   const fund = (db.funds || []).find(f => f.id === fundId);
-  
+
   if (fund && isAutoCostSavingsFund(fund)) {
     return (db.records && db.records[targetMonth]) ? (db.records[targetMonth][fundId] || 0) : 0;
   }
@@ -66,7 +69,7 @@ function calculateCumulativeCost(fundId, targetMonth) {
   let cumulativeCost = 0;
   (db.transactions || []).forEach(t => {
     if (!t.date) return;
-    const txMonth = t.date.substring(0, 7); 
+    const txMonth = t.date.substring(0, 7);
     if (t.fundId === fundId && txMonth <= targetMonth) {
       if (t.type === 'BUY') cumulativeCost += (t.amount || 0);
       if (t.type === 'SELL') cumulativeCost -= (t.amount || 0);
@@ -75,17 +78,26 @@ function calculateCumulativeCost(fundId, targetMonth) {
   return Math.max(0, cumulativeCost);
 }
 
+function resetChartAIResultBox() {
+  const resultBox = document.getElementById('chart-ai-result-box');
+  const contentEl = document.getElementById('chart-ai-content');
+  const loadingEl = document.getElementById('chart-ai-loading');
+  if (resultBox) resultBox.classList.add('hidden');
+  if (loadingEl) loadingEl.classList.add('hidden');
+  if (contentEl) contentEl.innerHTML = '';
+}
+
 function initChartsTab() {
   const select = document.getElementById('chart-fund-select');
   if(!select) return;
   select.innerHTML = '';
-  
+
   select.innerHTML += `<option value="ALL_PORTFOLIO">🌟 [พอร์ตสินทรัพย์รวมทั้งหมด]</option>`;
   select.innerHTML += `<option value="CAT_high">💧 [กลุ่มสินทรัพย์สภาพคล่องสูง]</option>`;
   select.innerHTML += `<option value="CAT_med">🔶 [กลุ่มสินทรัพย์สภาพคล่องปานกลาง]</option>`;
   select.innerHTML += `<option value="CAT_low">🔒 [กลุ่มสินทรัพย์สภาพคล่องต่ำ]</option>`;
   select.innerHTML += `<option value="CAT_ins">🛡️ [กลุ่มมูลค่าสะสมประกัน]</option>`;
-  
+
   const uniqueSubs = getAllUniqueSubCategories();
   if(uniqueSubs.length > 0) {
     uniqueSubs.forEach(subName => {
@@ -116,7 +128,7 @@ function initChartsTab() {
 function getMarketValueByFilter(filterVal, monthStr) {
   if (!db.records || !db.records[monthStr]) return 0;
   const record = db.records[monthStr];
-  
+
   if (filterVal === 'ALL_PORTFOLIO') {
     return (db.funds || []).reduce((sum, f) => sum + (record[f.id] || 0), 0);
   } else if (filterVal.startsWith('CAT_')) {
@@ -124,12 +136,12 @@ function getMarketValueByFilter(filterVal, monthStr) {
     const targetFunds = (db.funds || []).filter(f => f.catId === catId);
     return targetFunds.reduce((sum, f) => sum + (record[f.id] || 0), 0);
   } else if (filterVal.startsWith('SUBCAT_')) {
-    const subName = filterVal.replace('SUBCAT_', '');
+    const subName = filterVal.replace('SUBCAT_', '').trim();
     let totalSubVal = 0;
     (db.funds || []).forEach(f => {
       const fundVal = record[f.id] || 0;
       if (f.subCategories && f.subCategories.length > 0) {
-        const subMatch = f.subCategories.find(s => s.name.trim() === subName);
+        const subMatch = f.subCategories.find(s => (s.name || '').trim() === subName);
         if (subMatch) totalSubVal += fundVal * (subMatch.weight / 100);
       } else if (subName === 'ยังไม่ได้ระบุประเภทย่อย') {
         totalSubVal += fundVal;
@@ -149,12 +161,12 @@ function getCostBasisByFilter(filterVal, monthStr) {
     const targetFunds = (db.funds || []).filter(f => f.catId === catId);
     return targetFunds.reduce((sum, f) => sum + calculateCumulativeCost(f.id, monthStr), 0);
   } else if (filterVal.startsWith('SUBCAT_')) {
-    const subName = filterVal.replace('SUBCAT_', '');
+    const subName = filterVal.replace('SUBCAT_', '').trim();
     let totalSubCost = 0;
     (db.funds || []).forEach(f => {
       const fundCost = calculateCumulativeCost(f.id, monthStr);
       if (f.subCategories && f.subCategories.length > 0) {
-        const subMatch = f.subCategories.find(s => s.name.trim() === subName);
+        const subMatch = f.subCategories.find(s => (s.name || '').trim() === subName);
         if (subMatch) totalSubCost += fundCost * (subMatch.weight / 100);
       } else if (subName === 'ยังไม่ได้ระบุประเภทย่อย') {
         totalSubCost += fundCost;
@@ -177,7 +189,7 @@ function calculatePeriodReturns(filterId, endMonthStr) {
   if (!allMonths.includes(endMonthStr)) return null;
 
   const [endYear, endMonth] = endMonthStr.split('-').map(Number);
-  
+
   const endMV = getMarketValueByFilter(filterId, endMonthStr) || 0;
   const endCost = getCostBasisByFilter(filterId, endMonthStr) || 0;
   const endProfit = endMV - endCost;
@@ -209,7 +221,7 @@ function calculatePeriodReturns(filterId, endMonthStr) {
     }
 
     let startMonthToUse = allMonths.filter(m => m <= targetMonthStr).pop() || inceptionMonth;
-    
+
     const startMV = getMarketValueByFilter(filterId, startMonthToUse) || 0;
     const startCost = getCostBasisByFilter(filterId, startMonthToUse) || 0;
     const startProfit = startMV - startCost;
@@ -247,24 +259,27 @@ function calculatePeriodReturns(filterId, endMonthStr) {
 }
 
 function renderIndividualChart() {
+  // รีเซ็ตผลวิเคราะห์ AI เก่าเมื่อเปลี่ยนกองทุนหรือช่วงเดือน
+  resetChartAIResultBox();
+
   const fundSelect = document.getElementById('chart-fund-select');
   const startEl = document.getElementById('chart-start');
   const endEl = document.getElementById('chart-end');
   if(!fundSelect || !startEl || !endEl) return;
-  
+
   const filterId = fundSelect.value;
   const startM = startEl.value;
   const endM = endEl.value;
   const summaryContainer = document.getElementById('chart-latest-summary');
   const periodContainer = document.getElementById('chart-period-returns');
-  
+
   if(summaryContainer) summaryContainer.innerHTML = '';
   if(periodContainer) periodContainer.innerHTML = '';
   if (!filterId || !startM || !endM) return;
 
   const allMonths = Object.keys(db.records || {}).sort();
   const filteredMonths = allMonths.filter(m => m >= startM && m <= endM);
-  
+
   const labels = filteredMonths;
   const marketValues = [];
   const costValues = [];
@@ -277,13 +292,13 @@ function renderIndividualChart() {
   const startMV = marketValues[0] || 0;
   const latestMV = marketValues[marketValues.length - 1] || 0;
   const latestCost = costValues[costValues.length - 1] || 0;
-  
+
   const periodDiff = latestMV - startMV;
   const periodDiffPct = startMV > 0 ? (periodDiff / startMV) * 100 : 0;
   const isPeriodPos = periodDiff >= 0;
 
   const latestProfit = latestMV - latestCost;
-  
+
   let latestProfitPct = 0;
   if (latestCost > 0) {
     latestProfitPct = (latestProfit / latestCost) * 100;
@@ -294,24 +309,24 @@ function renderIndividualChart() {
     summaryContainer.innerHTML = `
       <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm text-center">
         <p class="text-xs font-bold text-slate-500 mb-1">การเปลี่ยนแปลงช่วงเวลา</p>
-        <h4 class="text-lg font-black ${isPeriodPos ? 'text-emerald-600' : 'text-rose-600'}">${isPeriodPos ? '+' : ''}${formatNumber(periodDiff)}</h4>
-        <p class="text-[10px] font-bold ${isPeriodPos ? 'text-emerald-600' : 'text-rose-600'} mt-0.5">${isPeriodPos ? '+' : ''}${periodDiffPct.toFixed(2)}%</p>
+        <h4 class="text-lg font-black tabular-nums sensitive-val ${isPeriodPos ? 'text-emerald-600' : 'text-rose-600'}">${isPeriodPos ? '+' : ''}${formatNumber(periodDiff)}</h4>
+        <p class="text-[10px] font-bold tabular-nums ${isPeriodPos ? 'text-emerald-600' : 'text-rose-600'} mt-0.5">${isPeriodPos ? '▲ +' : '▼ '}${periodDiffPct.toFixed(2)}%</p>
       </div>
       <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm text-center">
         <p class="text-xs font-bold text-blue-600 mb-1">มูลค่าปัจจุบัน (${endM})</p>
-        <h4 class="text-lg font-black text-slate-800">฿${formatNumber(latestMV)}</h4>
+        <h4 class="text-lg font-black tabular-nums text-slate-800 sensitive-val">฿${formatNumber(latestMV)}</h4>
       </div>
       <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm text-center">
         <p class="text-xs font-bold text-slate-500 mb-1">เงินลงทุนสะสม (ต้นทุน)</p>
-        <h4 class="text-lg font-black text-slate-800">฿${formatNumber(latestCost)}</h4>
+        <h4 class="text-lg font-black tabular-nums text-slate-800 sensitive-val">฿${formatNumber(latestCost)}</h4>
       </div>
       <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm text-center">
         <p class="text-xs font-bold text-slate-600 mb-1">ผลกำไรรวม (บาท)</p>
-        <h4 class="text-lg font-black ${latestProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}">${latestProfit >= 0 ? '+' : ''}${formatNumber(latestProfit)}</h4>
+        <h4 class="text-lg font-black tabular-nums sensitive-val ${latestProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}">${latestProfit >= 0 ? '+' : ''}${formatNumber(latestProfit)}</h4>
       </div>
       <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm text-center">
         <p class="text-xs font-bold text-slate-600 mb-1">คิดเป็นเปอร์เซ็นต์</p>
-        <h4 class="text-lg font-black ${latestProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}">${latestProfit >= 0 ? '+' : ''}${latestProfitPct.toFixed(2)}%</h4>
+        <h4 class="text-lg font-black tabular-nums ${latestProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}">${latestProfit >= 0 ? '▲ +' : '▼ '}${latestProfitPct.toFixed(2)}%</h4>
       </div>
     `;
   }
@@ -336,7 +351,7 @@ function renderIndividualChart() {
         periodContainer.innerHTML += `
           <div class="bg-slate-50/80 p-3 rounded-xl border border-slate-200 shadow-sm text-center">
             <p class="text-[11px] font-bold text-slate-600 mb-0.5">${item ? item.label : ''} ${item && item.isAnnualized ? '<span class="text-[9px] text-blue-600 font-normal">(ต่อปี)</span>' : ''}</p>
-            <h4 class="text-base font-black ${colorClass}">${valText}</h4>
+            <h4 class="text-base font-black tabular-nums ${colorClass}">${valText}</h4>
             <p class="text-[9px] text-slate-400 mt-0.5 truncate">${noteText}</p>
           </div>
         `;
@@ -403,7 +418,7 @@ function renderAnnualPerformanceTable(filterId) {
   for (let i = 0; i < 5; i++) {
     const year = currentYear - i;
     const monthsInYear = Object.keys(db.records || {}).filter(m => m.startsWith(year.toString())).sort();
-    
+
     if (monthsInYear.length === 0) {
       tbody.innerHTML += `
         <tr class="border-b border-slate-100 bg-slate-50/30 text-slate-400">
@@ -413,11 +428,11 @@ function renderAnnualPerformanceTable(filterId) {
       continue;
     }
 
-    const targetMonth = monthsInYear[monthsInYear.length - 1]; 
+    const targetMonth = monthsInYear[monthsInYear.length - 1];
     const mv = getMarketValueByFilter(filterId, targetMonth) || 0;
     const cost = getCostBasisByFilter(filterId, targetMonth) || 0;
     const profit = mv - cost;
-    
+
     let profitPct = 0;
     if (cost > 0) {
       profitPct = (profit / cost) * 100;
@@ -430,10 +445,10 @@ function renderAnnualPerformanceTable(filterId) {
     tbody.innerHTML += `
       <tr class="border-b border-slate-100 hover:bg-slate-50/50">
         <td class="p-3 font-bold text-slate-900">${year} <span class="text-[10px] font-normal text-slate-400">(${targetMonth})</span></td>
-        <td class="p-3 text-right font-mono">฿${formatNumber(mv)}</td>
-        <td class="p-3 text-right font-mono text-slate-500">฿${formatNumber(cost)}</td>
-        <td class="p-3 text-right font-mono font-bold ${colorClass}">${isPos ? '+' : ''}${formatNumber(profit)}</td>
-        <td class="p-3 text-right font-mono font-bold ${colorClass}">${isPos ? '+' : ''}${profitPct.toFixed(2)}%</td>
+        <td class="p-3 text-right font-mono tabular-nums sensitive-val">฿${formatNumber(mv)}</td>
+        <td class="p-3 text-right font-mono tabular-nums text-slate-500 sensitive-val">฿${formatNumber(cost)}</td>
+        <td class="p-3 text-right font-mono tabular-nums font-bold sensitive-val ${colorClass}">${isPos ? '+' : ''}${formatNumber(profit)}</td>
+        <td class="p-3 text-right font-mono tabular-nums font-bold ${colorClass}">${isPos ? '+' : ''}${profitPct.toFixed(2)}%</td>
       </tr>`;
   }
 }
@@ -441,11 +456,11 @@ function renderAnnualPerformanceTable(filterId) {
 // ================= AI CHART ANALYZER TRIGGER =================
 async function triggerAIChartAnalysis() {
   if (!myChart) return alert('กรุณารอให้กราฟแสดงผลก่อนทำการวิเคราะห์ครับ');
-  
+
   const fundSelect = document.getElementById('chart-fund-select');
   const startEl = document.getElementById('chart-start');
   const endEl = document.getElementById('chart-end');
-  
+
   const fundName = fundSelect ? fundSelect.options[fundSelect.selectedIndex].text : '';
   const filterId = fundSelect ? fundSelect.value : '';
   const startM = startEl ? startEl.value : '';
@@ -471,7 +486,7 @@ async function triggerAIChartAnalysis() {
     const latestCost = getCostBasisByFilter(filterId, endM) || 0;
     const profit = latestMV - latestCost;
     const profitPct = latestCost > 0 ? ((profit / latestCost) * 100).toFixed(2) : 0;
-    
+
     let periodSummaryText = '';
     const periodData = calculatePeriodReturns(filterId, endM);
     if (periodData) {
@@ -497,13 +512,13 @@ ${periodSummaryText || 'ไม่มีข้อมูลช่วงเวล�
     const analysisResult = await analyzeChartWithGemini(base64Data, statsText);
 
     if (analysisResult && contentEl) {
-      // แปลง Markdown เบื้องต้นให้แสดงผลสวยงามบน UI
       let formattedHtml = analysisResult
         .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
         .replace(/### (.*?)\n/g, '<h4 class="font-bold text-slate-800 text-sm mt-2">$1</h4>')
         .replace(/## (.*?)\n/g, '<h3 class="font-bold text-blue-700 text-sm mt-3">$1</h3>')
         .replace(/\n/g, '<br>');
       contentEl.innerHTML = formattedHtml;
+      showToast('วิเคราะห์กราฟด้วย AI สำเร็จ!');
     }
   } catch (err) {
     console.error("AI Analysis Trigger Error:", err);

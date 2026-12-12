@@ -15,7 +15,7 @@ function initAllocationTab() {
       monthSelect.value = sortedMonths[sortedMonths.length - 1];
     }
   }
-  
+
   let uniqueSubs = getAllUniqueSubCategories();
   if((db.funds || []).some(f => !f.subCategories || f.subCategories.length === 0)) {
     uniqueSubs.push('ยังไม่ได้ระบุประเภทย่อย');
@@ -24,7 +24,9 @@ function initAllocationTab() {
   if (selectedSubCatsForCompare.length === 0) {
     selectedSubCatsForCompare = [...uniqueSubs];
   } else {
-    selectedSubCatsForCompare = selectedSubCatsForCompare.filter(s => uniqueSubs.includes(s));
+    selectedSubCatsForCompare = selectedSubCatsForCompare
+      .map(s => s.trim())
+      .filter(s => uniqueSubs.includes(s));
     if(selectedSubCatsForCompare.length === 0) selectedSubCatsForCompare = [...uniqueSubs];
   }
 
@@ -44,8 +46,9 @@ function renderSubCatCheckboxes(uniqueSubs) {
   }
 
   uniqueSubs.forEach(sub => {
-    const isChecked = selectedSubCatsForCompare.includes(sub);
-    const safeSub = escapeHtml(sub);
+    const cleanSub = sub.trim();
+    const isChecked = selectedSubCatsForCompare.map(s => s.trim()).includes(cleanSub);
+    const safeSub = escapeHtml(cleanSub);
     container.innerHTML += `
       <label class="flex items-center space-x-1.5 bg-white px-2.5 py-1 rounded-lg border border-slate-200 shadow-sm cursor-pointer hover:bg-slate-50 text-xs font-bold">
         <input type="checkbox" value="${safeSub}" ${isChecked ? 'checked' : ''} onchange="onSubCatFilterChange(this)" class="rounded text-blue-600 focus:ring-blue-500">
@@ -56,11 +59,11 @@ function renderSubCatCheckboxes(uniqueSubs) {
 }
 
 function onSubCatFilterChange(cb) {
-  const val = cb.value;
+  const val = (cb.value || '').trim();
   if(cb.checked) {
-    if(!selectedSubCatsForCompare.includes(val)) selectedSubCatsForCompare.push(val);
+    if(!selectedSubCatsForCompare.map(s => s.trim()).includes(val)) selectedSubCatsForCompare.push(val);
   } else {
-    selectedSubCatsForCompare = selectedSubCatsForCompare.filter(s => s !== val);
+    selectedSubCatsForCompare = selectedSubCatsForCompare.filter(s => s.trim() !== val);
   }
   renderAllocationTargetInputs();
   calculateAllocation(false);
@@ -69,7 +72,7 @@ function onSubCatFilterChange(cb) {
 function toggleSelectAllSubCats(isSelectAll) {
   let uniqueSubs = getAllUniqueSubCategories();
   if((db.funds || []).some(f => !f.subCategories || f.subCategories.length === 0)) uniqueSubs.push('ยังไม่ได้ระบุประเภทย่อย');
-  
+
   selectedSubCatsForCompare = isSelectAll ? [...uniqueSubs] : [];
   renderSubCatCheckboxes(uniqueSubs);
   renderAllocationTargetInputs();
@@ -86,18 +89,19 @@ function renderAllocationTargetInputs() {
     return;
   }
 
-  selectedSubCatsForCompare.forEach((subName, index) => {
+  selectedSubCatsForCompare.forEach((subNameRaw, index) => {
+    const subName = subNameRaw.trim();
     let savedWeight = (db.allocationSettings || {})[subName];
     if (savedWeight === undefined) {
-      savedWeight = index === 0 ? 100 : 0; 
+      savedWeight = index === 0 ? 100 : 0;
     }
     const safeSubName = escapeHtml(subName);
 
     container.innerHTML += `
       <div>
         <label class="block text-xs font-bold text-slate-700 mb-1">${safeSubName} (%)</label>
-        <input type="number" id="alloc-target-${safeSubName}" data-subname="${safeSubName}" value="${savedWeight}" min="0" max="100" 
-               oninput="calculateAllocation(true)" class="w-full p-2 border border-slate-300 rounded-lg text-sm font-bold outline-none subcat-target-input">
+        <input type="number" id="alloc-target-${safeSubName}" data-subname="${safeSubName}" value="${savedWeight}" min="0" max="100"
+               oninput="calculateAllocation(true)" class="w-full p-2 border border-slate-300 rounded-lg text-sm font-bold outline-none subcat-target-input tabular-nums">
       </div>
     `;
   });
@@ -109,9 +113,9 @@ function addNewSubCatTargetPrompt() {
   const subName = name.trim();
   if (!db.allocationSettings) db.allocationSettings = {};
   db.allocationSettings[subName] = 0;
-  if(!selectedSubCatsForCompare.includes(subName)) selectedSubCatsForCompare.push(subName);
+  if(!selectedSubCatsForCompare.map(s => s.trim()).includes(subName)) selectedSubCatsForCompare.push(subName);
   saveDB();
-  
+
   let uniqueSubs = getAllUniqueSubCategories();
   if((db.funds || []).some(f => !f.subCategories || f.subCategories.length === 0)) uniqueSubs.push('ยังไม่ได้ระบุประเภทย่อย');
   if(!uniqueSubs.includes(subName)) uniqueSubs.push(subName);
@@ -127,7 +131,7 @@ function calculateAllocation(shouldSaveState = false) {
   let sumTargets = 0;
 
   inputs.forEach(input => {
-    const subName = input.getAttribute('data-subname');
+    const subName = (input.getAttribute('data-subname') || '').trim();
     const weight = parseFloat(input.value) || 0;
     targets[subName] = weight;
     sumTargets += weight;
@@ -136,7 +140,7 @@ function calculateAllocation(shouldSaveState = false) {
   if (shouldSaveState) {
     if (!db.allocationSettings) db.allocationSettings = {};
     inputs.forEach(input => {
-      const subName = input.getAttribute('data-subname');
+      const subName = (input.getAttribute('data-subname') || '').trim();
       db.allocationSettings[subName] = parseFloat(input.value) || 0;
     });
     saveDB();
@@ -145,7 +149,7 @@ function calculateAllocation(shouldSaveState = false) {
   const badge = document.getElementById('alloc-sum-badge');
   const errorMsg = document.getElementById('alloc-error-msg');
   if(badge) badge.innerText = sumTargets + '%';
-  
+
   if(badge && errorMsg) {
     if (sumTargets !== 100 && inputs.length > 0) {
       badge.className = "px-2.5 py-1 text-xs font-extrabold rounded-lg bg-rose-500 text-white";
@@ -159,6 +163,7 @@ function calculateAllocation(shouldSaveState = false) {
   const monthSelect = document.getElementById('alloc-month-select');
   const targetMonth = monthSelect ? monthSelect.value : getCurrentMonth();
 
+  const normalizedSelected = selectedSubCatsForCompare.map(s => s.trim());
   let totalWealthInGroup = 0;
   let currentSubTotals = {};
 
@@ -169,7 +174,7 @@ function calculateAllocation(shouldSaveState = false) {
       if(f.subCategories && f.subCategories.length > 0) {
         f.subCategories.forEach(sub => {
           const sName = (sub.name || '').trim();
-          if (selectedSubCatsForCompare.includes(sName) || selectedSubCatsForCompare.includes(sub.name)) {
+          if (normalizedSelected.includes(sName)) {
             if(!currentSubTotals[sName]) currentSubTotals[sName] = 0;
             const portion = fundVal * (sub.weight / 100);
             currentSubTotals[sName] += portion;
@@ -177,7 +182,7 @@ function calculateAllocation(shouldSaveState = false) {
           }
         });
       } else {
-        if (selectedSubCatsForCompare.includes('ยังไม่ได้ระบุประเภทย่อย')) {
+        if (normalizedSelected.includes('ยังไม่ได้ระบุประเภทย่อย')) {
           if(!currentSubTotals['ยังไม่ได้ระบุประเภทย่อย']) currentSubTotals['ยังไม่ได้ระบุประเภทย่อย'] = 0;
           currentSubTotals['ยังไม่ได้ระบุประเภทย่อย'] += fundVal;
           totalWealthInGroup += fundVal;
@@ -194,11 +199,11 @@ function calculateAllocation(shouldSaveState = false) {
   let overweightAdvice = [];
   let underweightAdvice = [];
 
-  selectedSubCatsForCompare.forEach(subName => {
-    const cVal = currentSubTotals[subName.trim()] || currentSubTotals[subName] || 0;
+  normalizedSelected.forEach(subName => {
+    const cVal = currentSubTotals[subName] || 0;
     const targetPct = targets[subName] || 0;
     const currentPct = totalWealthInGroup > 0 ? (cVal / totalWealthInGroup) * 100 : 0;
-    
+
     const diffPct = currentPct - targetPct;
     const idealValue = totalWealthInGroup * (targetPct / 100);
     const diffCash = cVal - idealValue;
@@ -212,26 +217,26 @@ function calculateAllocation(shouldSaveState = false) {
       tableBody.innerHTML += `
         <tr class="border-b border-slate-100 hover:bg-slate-50">
           <td class="p-3 font-bold text-slate-800">${safeSubName}</td>
-          <td class="p-3 text-right font-mono">${targetPct}%</td>
-          <td class="p-3 text-right font-mono text-slate-900">฿${formatNumber(cVal)}</td>
-          <td class="p-3 text-right font-mono">${currentPct.toFixed(1)}%</td>
-          <td class="p-3 text-right font-mono font-bold ${Math.abs(diffPct) < 1.5 ? 'text-slate-500' : isOver ? 'text-amber-500' : 'text-rose-500'}">${formattedDiffPct}</td>
-          <td class="p-3 text-right font-mono font-bold ${Math.abs(diffCash) < 10 ? 'text-slate-500' : isOver ? 'text-amber-500' : 'text-rose-500'}">${formattedDiffCash}</td>
+          <td class="p-3 text-right font-mono tabular-nums">${targetPct}%</td>
+          <td class="p-3 text-right font-mono tabular-nums text-slate-900 sensitive-val">฿${formatNumber(cVal)}</td>
+          <td class="p-3 text-right font-mono tabular-nums">${currentPct.toFixed(1)}%</td>
+          <td class="p-3 text-right font-mono tabular-nums font-bold ${Math.abs(diffPct) < 1.5 ? 'text-slate-500' : isOver ? 'text-amber-500' : 'text-rose-500'}">${formattedDiffPct}</td>
+          <td class="p-3 text-right font-mono tabular-nums font-bold sensitive-val ${Math.abs(diffCash) < 10 ? 'text-slate-500' : isOver ? 'text-amber-500' : 'text-rose-500'}">${formattedDiffCash}</td>
         </tr>
       `;
     }
 
     if (totalWealthInGroup > 0 && Math.abs(diffPct) >= 1.0) {
       if (isOver) {
-        overweightAdvice.push(`🔴 <b>${safeSubName}</b> มีสัดส่วนล้นในกลุ่มเปรียบเทียบอยู่ <b>${diffPct.toFixed(1)}%</b> (คิดเป็นเงินเกินประมาณ <b>${formatNumber(Math.abs(diffCash))} บาท</b>)`);
+        overweightAdvice.push(`🔴 <b>${safeSubName}</b> มีสัดส่วนล้นในกลุ่มเปรียบเทียบอยู่ <b>${diffPct.toFixed(1)}%</b> (คิดเป็นเงินเกินประมาณ <b class="sensitive-val">${formatNumber(Math.abs(diffCash))} บาท</b>)`);
       } else {
-        underweightAdvice.push(`🟢 <b>${safeSubName}</b> มีสัดส่วนขาดเป้าในกลุ่มอยู่ <b>${Math.abs(diffPct).toFixed(1)}%</b> (ควรเติมเงินเพิ่มประมาณ <b>${formatNumber(Math.abs(diffCash))} บาท</b>)`);
+        underweightAdvice.push(`🟢 <b>${safeSubName}</b> มีสัดส่วนขาดเป้าในกลุ่มอยู่ <b>${Math.abs(diffPct).toFixed(1)}%</b> (ควรเติมเงินเพิ่มประมาณ <b class="sensitive-val">${formatNumber(Math.abs(diffCash))} บาท</b>)`);
       }
     }
   });
 
   if(adviceBox) {
-    if (selectedSubCatsForCompare.length === 0) {
+    if (normalizedSelected.length === 0) {
       adviceBox.innerHTML = `<li>⚠️ กรุณาเลือกเปิดใช้ตัวกรองประเภทย่อยด้านบนเพื่อเปรียบเทียบพอร์ตการลงทุน</li>`;
     } else if (totalWealthInGroup === 0) {
       adviceBox.innerHTML = `<li>⚠️ ไม่พบข้อมูลยอดเงินของกลุ่มประเภทย่อยที่เลือกในรอบเดือน <b>${targetMonth}</b></li>`;
@@ -247,10 +252,10 @@ function calculateAllocation(shouldSaveState = false) {
   if(donutCanvas) {
     const ctxDonut = donutCanvas.getContext('2d');
     if (allocChart) allocChart.destroy();
-    
-    const donutLabels = selectedSubCatsForCompare;
-    const actualData = selectedSubCatsForCompare.map(sub => totalWealthInGroup > 0 ? (((currentSubTotals[sub.trim()] || currentSubTotals[sub]) || 0) / totalWealthInGroup) * 100 : 0);
-    const targetData = selectedSubCatsForCompare.map(sub => targets[sub] || 0);
+
+    const donutLabels = normalizedSelected;
+    const actualData = normalizedSelected.map(sub => totalWealthInGroup > 0 ? ((currentSubTotals[sub] || 0) / totalWealthInGroup) * 100 : 0);
+    const targetData = normalizedSelected.map(sub => targets[sub] || 0);
 
     allocChart = new Chart(ctxDonut, {
       type: 'doughnut',
@@ -268,7 +273,7 @@ function calculateAllocation(shouldSaveState = false) {
           {
             label: 'เป้าหมายในกลุ่ม (%)',
             data: targetData,
-            backgroundColor: SUB_COLORS.map(c => c + '33'), 
+            backgroundColor: SUB_COLORS.map(c => c + '33'),
             borderColor: SUB_COLORS,
             borderWidth: 1,
             weight: 0.8
@@ -311,10 +316,11 @@ function calculateDcaRebalance() {
   const inputs = document.querySelectorAll('.subcat-target-input');
   let targets = {};
   inputs.forEach(input => {
-    const subName = input.getAttribute('data-subname');
+    const subName = (input.getAttribute('data-subname') || '').trim();
     targets[subName] = parseFloat(input.value) || 0;
   });
 
+  const normalizedSelected = selectedSubCatsForCompare.map(s => s.trim());
   let currentSubTotals = {};
   let totalWealthInGroup = 0;
 
@@ -324,7 +330,7 @@ function calculateDcaRebalance() {
       if (f.subCategories && f.subCategories.length > 0) {
         f.subCategories.forEach(sub => {
           const sName = (sub.name || '').trim();
-          if (selectedSubCatsForCompare.includes(sName)) {
+          if (normalizedSelected.includes(sName)) {
             if (!currentSubTotals[sName]) currentSubTotals[sName] = 0;
             const portion = fundVal * (sub.weight / 100);
             currentSubTotals[sName] += portion;
@@ -332,7 +338,7 @@ function calculateDcaRebalance() {
           }
         });
       } else {
-        if (selectedSubCatsForCompare.includes('ยังไม่ได้ระบุประเภทย่อย')) {
+        if (normalizedSelected.includes('ยังไม่ได้ระบุประเภทย่อย')) {
           if (!currentSubTotals['ยังไม่ได้ระบุประเภทย่อย']) currentSubTotals['ยังไม่ได้ระบุประเภทย่อย'] = 0;
           currentSubTotals['ยังไม่ได้ระบุประเภทย่อย'] += fundVal;
           totalWealthInGroup += fundVal;
@@ -341,7 +347,7 @@ function calculateDcaRebalance() {
     });
   }
 
-  if (selectedSubCatsForCompare.length === 0) {
+  if (normalizedSelected.length === 0) {
     dcaTbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-slate-400">กรุณาเลือกประเภทย่อยเพื่อคำนวณ</td></tr>`;
     return;
   }
@@ -352,8 +358,8 @@ function calculateDcaRebalance() {
   let shortfalls = {};
   let totalShortfall = 0;
 
-  selectedSubCatsForCompare.forEach(subName => {
-    const cVal = currentSubTotals[subName.trim()] || 0;
+  normalizedSelected.forEach(subName => {
+    const cVal = currentSubTotals[subName] || 0;
     const targetPct = targets[subName] || 0;
     const idealVal = projectedTotalWealth * (targetPct / 100);
     const gap = Math.max(0, idealVal - cVal);
@@ -367,32 +373,29 @@ function calculateDcaRebalance() {
   if (dcaAmount > 0) {
     if (totalShortfall > 0) {
       if (dcaAmount <= totalShortfall) {
-        // หากเงินใหม่น้อยกว่ายอดขาดเป้า ให้เกลี่ยตามสัดส่วนที่ขาด
-        selectedSubCatsForCompare.forEach(subName => {
+        normalizedSelected.forEach(subName => {
           allocations[subName] = dcaAmount * (shortfalls[subName] / totalShortfall);
         });
       } else {
-        // หากเงินใหม่มากกว่ายอดขาด ให้เติมเต็มทุกตัวที่ขาด แล้วเงินที่เหลือแบ่งตาม Target %
         let remainingCash = dcaAmount - totalShortfall;
-        selectedSubCatsForCompare.forEach(subName => {
+        normalizedSelected.forEach(subName => {
           const targetPct = targets[subName] || 0;
           allocations[subName] = shortfalls[subName] + (remainingCash * (targetPct / 100));
         });
       }
     } else {
-      // หากไม่มีส่วนขาดเลย ให้แบ่งตามสัดส่วนเป้าหมายปกติ
-      selectedSubCatsForCompare.forEach(subName => {
+      normalizedSelected.forEach(subName => {
         const targetPct = targets[subName] || 0;
         allocations[subName] = dcaAmount * (targetPct / 100);
       });
     }
   } else {
-    selectedSubCatsForCompare.forEach(subName => allocations[subName] = 0);
+    normalizedSelected.forEach(subName => allocations[subName] = 0);
   }
 
   // 3. แสดงผลลงในตาราง
-  selectedSubCatsForCompare.forEach(subName => {
-    const cVal = currentSubTotals[subName.trim()] || 0;
+  normalizedSelected.forEach(subName => {
+    const cVal = currentSubTotals[subName] || 0;
     const targetPct = targets[subName] || 0;
     const addVal = allocations[subName] || 0;
     const postVal = cVal + addVal;
@@ -402,13 +405,13 @@ function calculateDcaRebalance() {
     dcaTbody.innerHTML += `
       <tr class="border-b border-slate-100 hover:bg-slate-50">
         <td class="p-3 font-bold text-slate-800">${safeSub}</td>
-        <td class="p-3 text-right font-mono">${targetPct}%</td>
-        <td class="p-3 text-right font-mono text-slate-600">฿${formatNumber(cVal)}</td>
-        <td class="p-3 text-right font-mono font-bold bg-emerald-50/50 text-emerald-700">
+        <td class="p-3 text-right font-mono tabular-nums">${targetPct}%</td>
+        <td class="p-3 text-right font-mono tabular-nums text-slate-600 sensitive-val">฿${formatNumber(cVal)}</td>
+        <td class="p-3 text-right font-mono tabular-nums font-bold bg-emerald-50/50 text-emerald-700 sensitive-val">
           ${addVal > 0 ? '+฿' + formatNumber(addVal) : '-'}
         </td>
-        <td class="p-3 text-right font-mono font-bold text-slate-900">฿${formatNumber(postVal)}</td>
-        <td class="p-3 text-right font-mono font-bold ${Math.abs(postPct - targetPct) < 1.0 ? 'text-emerald-600' : 'text-blue-600'}">
+        <td class="p-3 text-right font-mono tabular-nums font-bold text-slate-900 sensitive-val">฿${formatNumber(postVal)}</td>
+        <td class="p-3 text-right font-mono tabular-nums font-bold ${Math.abs(postPct - targetPct) < 1.0 ? 'text-emerald-600' : 'text-blue-600'}">
           ${postPct.toFixed(1)}%
         </td>
       </tr>
@@ -423,17 +426,18 @@ function renderPortfolioTrendChart(monthsArray) {
   if (trendChart) trendChart.destroy();
 
   let datasets = [];
-  
-  selectedSubCatsForCompare.forEach((subName, index) => {
+  const normalizedSelected = selectedSubCatsForCompare.map(s => s.trim());
+
+  normalizedSelected.forEach((subName, index) => {
     let subDataTrend = [];
     monthsArray.forEach(m => {
       let monthVal = 0;
       (db.funds || []).forEach(f => {
         const val = (db.records && db.records[m]) ? db.records[m][f.id] || 0 : 0;
         if (f.subCategories && f.subCategories.length > 0) {
-          const match = f.subCategories.find(s => s.name.trim() === subName.trim());
+          const match = f.subCategories.find(s => (s.name || '').trim() === subName);
           if(match) monthVal += val * (match.weight / 100);
-        } else if (subName.trim() === 'ยังไม่ได้ระบุประเภทย่อย') {
+        } else if (subName === 'ยังไม่ได้ระบุประเภทย่อย') {
           monthVal += val;
         }
       });
@@ -478,6 +482,19 @@ function renderHistoricalAllocationChart() {
   const years = [currentYear - 3, currentYear - 2, currentYear - 1, currentYear];
   const xLabels = years.map((y, idx) => idx === 3 ? `ปีปัจจุบัน (${y})` : `ย้อนหลัง ${3 - idx} ปี (${y})`);
 
+  // เคารพตัวกรองที่ผู้ใช้เลือกไว้ (ไม่บังคับใส่ 'ยังไม่ได้ระบุประเภทย่อย' หากผู้ใช้ติ๊กออก)
+  let subCatsToDisplay = [];
+  if (selectedSubCatsForCompare && selectedSubCatsForCompare.length > 0) {
+    subCatsToDisplay = selectedSubCatsForCompare.map(s => s.trim());
+  } else {
+    subCatsToDisplay = getAllUniqueSubCategories();
+    if ((db.funds || []).some(f => !f.subCategories || f.subCategories.length === 0)) {
+      if (!subCatsToDisplay.includes('ยังไม่ได้ระบุประเภทย่อย')) {
+        subCatsToDisplay.push('ยังไม่ได้ระบุประเภทย่อย');
+      }
+    }
+  }
+
   let yearTotals = {};
   let yearSubTotals = {};
 
@@ -496,32 +513,25 @@ function renderHistoricalAllocationChart() {
           if (f.subCategories && f.subCategories.length > 0) {
             f.subCategories.forEach(s => {
               const sName = (s.name || '').trim();
-              const portion = val * ((s.weight || 0) / 100);
-              yearSubTotals[y][sName] = (yearSubTotals[y][sName] || 0) + portion;
-              yearTotals[y] += portion;
+              if (subCatsToDisplay.includes(sName)) {
+                const portion = val * ((s.weight || 0) / 100);
+                yearSubTotals[y][sName] = (yearSubTotals[y][sName] || 0) + portion;
+                yearTotals[y] += portion;
+              }
             });
           } else {
             const defaultSub = 'ยังไม่ได้ระบุประเภทย่อย';
-            yearSubTotals[y][defaultSub] = (yearSubTotals[y][defaultSub] || 0) + val;
-            yearTotals[y] += val;
+            if (subCatsToDisplay.includes(defaultSub)) {
+              yearSubTotals[y][defaultSub] = (yearSubTotals[y][defaultSub] || 0) + val;
+              yearTotals[y] += val;
+            }
           }
         }
       });
     }
   });
 
-  let subCatsToDisplay = selectedSubCatsForCompare && selectedSubCatsForCompare.length > 0 
-    ? [...selectedSubCatsForCompare] 
-    : getAllUniqueSubCategories();
-
-  if ((db.funds || []).some(f => !f.subCategories || f.subCategories.length === 0)) {
-    if (!subCatsToDisplay.includes('ยังไม่ได้ระบุประเภทย่อย')) {
-      subCatsToDisplay.push('ยังไม่ได้ระบุประเภทย่อย');
-    }
-  }
-
-  let datasets = subCatsToDisplay.map((subNameRaw, index) => {
-    const subName = subNameRaw.trim();
+  let datasets = subCatsToDisplay.map((subName, index) => {
     const data = years.map(y => {
       const total = yearTotals[y] || 0;
       const subVal = (yearSubTotals[y] && yearSubTotals[y][subName]) || 0;
@@ -592,6 +602,19 @@ function renderHistoricalAllocationTable() {
     }
   });
 
+  // เคารพตัวกรองที่ผู้ใช้เลือกไว้
+  let subCatsToDisplay = [];
+  if (selectedSubCatsForCompare && selectedSubCatsForCompare.length > 0) {
+    subCatsToDisplay = selectedSubCatsForCompare.map(s => s.trim());
+  } else {
+    subCatsToDisplay = getAllUniqueSubCategories();
+    if ((db.funds || []).some(f => !f.subCategories || f.subCategories.length === 0)) {
+      if (!subCatsToDisplay.includes('ยังไม่ได้ระบุประเภทย่อย')) {
+        subCatsToDisplay.push('ยังไม่ได้ระบุประเภทย่อย');
+      }
+    }
+  }
+
   let yearTotals = {};
   let yearSubTotals = {};
 
@@ -610,14 +633,18 @@ function renderHistoricalAllocationTable() {
           if (f.subCategories && f.subCategories.length > 0) {
             f.subCategories.forEach(s => {
               const sName = (s.name || '').trim();
-              const portion = val * ((s.weight || 0) / 100);
-              yearSubTotals[y][sName] = (yearSubTotals[y][sName] || 0) + portion;
-              yearTotals[y] += portion;
+              if (subCatsToDisplay.includes(sName)) {
+                const portion = val * ((s.weight || 0) / 100);
+                yearSubTotals[y][sName] = (yearSubTotals[y][sName] || 0) + portion;
+                yearTotals[y] += portion;
+              }
             });
           } else {
             const defaultSub = 'ยังไม่ได้ระบุประเภทย่อย';
-            yearSubTotals[y][defaultSub] = (yearSubTotals[y][defaultSub] || 0) + val;
-            yearTotals[y] += val;
+            if (subCatsToDisplay.includes(defaultSub)) {
+              yearSubTotals[y][defaultSub] = (yearSubTotals[y][defaultSub] || 0) + val;
+              yearTotals[y] += val;
+            }
           }
         }
       });
@@ -627,29 +654,18 @@ function renderHistoricalAllocationTable() {
   const inputs = document.querySelectorAll('.subcat-target-input');
   let targets = {};
   inputs.forEach(input => {
-    const subName = input.getAttribute('data-subname');
-    if (subName) targets[subName.trim()] = parseFloat(input.value) || 0;
+    const subName = (input.getAttribute('data-subname') || '').trim();
+    if (subName) targets[subName] = parseFloat(input.value) || 0;
   });
 
-  let subCatsToDisplay = selectedSubCatsForCompare && selectedSubCatsForCompare.length > 0 
-    ? [...selectedSubCatsForCompare] 
-    : getAllUniqueSubCategories();
-
-  if ((db.funds || []).some(f => !f.subCategories || f.subCategories.length === 0)) {
-    if (!subCatsToDisplay.includes('ยังไม่ได้ระบุประเภทย่อย')) {
-      subCatsToDisplay.push('ยังไม่ได้ระบุประเภทย่อย');
-    }
-  }
-
-  subCatsToDisplay.forEach(subNameRaw => {
-    const subName = subNameRaw.trim();
+  subCatsToDisplay.forEach(subName => {
     const safeSub = escapeHtml(subName);
     const targetPct = targets[subName] !== undefined ? targets[subName] : ((db.allocationSettings || {})[subName] || 0);
 
     let rowHtml = `
       <tr class="border-b border-slate-100 hover:bg-slate-50">
         <td class="p-3 font-bold text-slate-800">${safeSub}</td>
-        <td class="p-3 text-right font-mono text-blue-600 font-bold">${targetPct}%</td>
+        <td class="p-3 text-right font-mono tabular-nums text-blue-600 font-bold">${targetPct}%</td>
     `;
 
     let pcts = [];
@@ -662,17 +678,17 @@ function renderHistoricalAllocationTable() {
       const cellBg = idx === 0 ? 'bg-blue-50/40 font-bold text-slate-900' : '';
       const textDisplay = pct !== null ? `${pct.toFixed(1)}%` : '<span class="text-slate-300 italic">N/A</span>';
 
-      rowHtml += `<td class="p-3 text-right font-mono ${cellBg}">${textDisplay}</td>`;
+      rowHtml += `<td class="p-3 text-right font-mono tabular-nums ${cellBg}">${textDisplay}</td>`;
     });
 
     const currPct = pcts[0];
-    
+
     // ค้นหาค่า % ย้อนหลังที่เก่าที่สุดที่มีข้อมูลจริง (วนลูปจาก ย้อนหลัง 3 ปี -> 2 ปี -> 1 ปี)
     let comparePct = null;
     for (let i = 3; i >= 1; i--) {
       if (pcts[i] !== null && pcts[i] !== undefined) {
         comparePct = pcts[i];
-        break; // เมื่อพบปีที่เก่าที่สุดที่มีข้อมูล ให้หยุดวนลูปเพื่อนำค่านั้นมาใช้
+        break;
       }
     }
 

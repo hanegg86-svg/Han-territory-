@@ -8,7 +8,7 @@ function getMonthlyPFFromTransactions(targetMonth) {
     .filter(f => {
       const name = (f.name || '').toUpperCase();
       const symbol = (f.symbol || '').toUpperCase();
-      return name.includes('PF') || symbol.includes('PF') || name.includes('PROVIDENT');
+      return name.includes('PF') || symbol.includes('PF') || name.includes('PROVIDENT') || symbol.includes('PVD');
     })
     .map(f => f.id);
 
@@ -29,7 +29,7 @@ function getMonthlyPFFromTransactions(targetMonth) {
 function getPassiveIncomeForMonth(targetMonth) {
   const sortedMonths = Object.keys(db.records || {}).sort();
   const currentIndex = sortedMonths.indexOf(targetMonth);
-  if (currentIndex <= 0) return 0; // เดือนแรกสุดไม่มีฐานเดือนก่อนหน้า จึงยังไม่นับผลตอบแทน
+  if (currentIndex <= 0) return 0;
 
   const prevMonth = sortedMonths[currentIndex - 1];
 
@@ -67,6 +67,21 @@ function initPassiveIncomeTab() {
       monthSelect.innerHTML += `<option value="${m}" class="text-slate-900">${m}</option>`;
     });
     monthSelect.value = sortedMonths[sortedMonths.length - 1];
+  }
+
+  // ตรวจสอบความถูกต้องของช่วงเวลากราฟ (ป้องกันช่วงเวลาค้างหลัง Restore JSON)
+  const startEl = document.getElementById('pass-chart-start');
+  const endEl = document.getElementById('pass-chart-end');
+  if (startEl && endEl && sortedMonths.length > 0) {
+    const minM = sortedMonths[0];
+    const maxM = sortedMonths[sortedMonths.length - 1];
+    if (!startEl.value || startEl.value < minM || startEl.value > maxM) {
+      const defaultStartIdx = Math.max(0, sortedMonths.length - 12);
+      startEl.value = sortedMonths[defaultStartIdx];
+    }
+    if (!endEl.value || endEl.value < minM || endEl.value > maxM) {
+      endEl.value = maxM;
+    }
   }
 
   loadPassiveIncomeInputs();
@@ -122,7 +137,6 @@ function calculatePassiveIncome() {
   if (!monthSelect) return;
   const targetMonth = monthSelect.value;
 
-  // 1. หาเดือนก่อนหน้าเพื่อคำนวณ "เงินเก็บที่เพิ่มขึ้น"
   const sortedMonths = Object.keys(db.records || {}).sort();
   const currentIndex = sortedMonths.indexOf(targetMonth);
   const prevMonth = currentIndex > 0 ? sortedMonths[currentIndex - 1] : null;
@@ -134,28 +148,25 @@ function calculatePassiveIncome() {
 
   const currentWealth = getMonthTotalWealth(targetMonth);
   const prevWealth = getMonthTotalWealth(prevMonth);
-  
+
   const wealthDelta = prevMonth ? (currentWealth - prevWealth) : 0;
 
-  // 2. ดึงค่าจากการกรอก
   const activeIncome = parseLocalNumber(document.getElementById('pass-active-income').value);
   const expenses = parseLocalNumber(document.getElementById('pass-expenses').value);
   const pfInputVal = document.getElementById('pass-pf-total').value.trim();
   const autoPF = getMonthlyPFFromTransactions(targetMonth);
   const pfTotal = pfInputVal !== '' ? parseLocalNumber(pfInputVal) : autoPF;
 
-  // 3. สมการ Passive Income
   const passiveIncome = prevMonth ? (wealthDelta - activeIncome - pfTotal + expenses) : 0;
 
-  // 4. แสดงผลลัพธ์ใน UI
   const deltaEl = document.getElementById('pass-wealth-delta-val');
   if (deltaEl) {
     if (!prevMonth) {
       deltaEl.innerText = '฿0.00 (เดือนเริ่มต้น)';
-      deltaEl.className = 'text-lg font-bold text-slate-500';
+      deltaEl.className = 'text-lg font-bold tabular-nums text-slate-500 sensitive-val';
     } else {
       deltaEl.innerText = (wealthDelta >= 0 ? '+' : '') + '฿' + formatNumber(wealthDelta);
-      deltaEl.className = `text-lg font-bold ${wealthDelta >= 0 ? 'text-emerald-600' : 'text-rose-600'}`;
+      deltaEl.className = `text-lg font-bold tabular-nums sensitive-val ${wealthDelta >= 0 ? 'text-emerald-600' : 'text-rose-600'}`;
     }
   }
 
@@ -196,11 +207,9 @@ function calculatePassiveIncome() {
     }
   }
 
-  // ✅ อัปเดตกราฟรายเดือนอัตโนมัติ
   renderPassiveIncomeChart();
 }
 
-// ✅ ฟังก์ชันวาดกราฟแท่ง Passive Income รายเดือนตามช่วงเวลาที่เลือก พร้อมคำนวณ Net สะสม
 function renderPassiveIncomeChart() {
   const canvas = document.getElementById('passiveIncomeChart');
   if (!canvas) return;
@@ -211,7 +220,6 @@ function renderPassiveIncomeChart() {
   const startEl = document.getElementById('pass-chart-start');
   const endEl = document.getElementById('pass-chart-end');
 
-  // ตั้งค่าเริ่มต้นช่วงเวลาหากยังไม่ได้เลือก
   if (startEl && !startEl.value) {
     const defaultStartIdx = Math.max(0, sortedMonths.length - 12);
     startEl.value = sortedMonths[defaultStartIdx];
@@ -229,12 +237,10 @@ function renderPassiveIncomeChart() {
   const backgroundColors = dataValues.map(v => v >= 0 ? 'rgba(16, 185, 129, 0.85)' : 'rgba(239, 68, 68, 0.85)');
   const borderColors = dataValues.map(v => v >= 0 ? '#10b981' : '#ef4444');
 
-  // 🟢 คำนวณยอด Net สุทธิสะสม และค่าเฉลี่ยรายเดือนในช่วงเวลาที่เลือก
   const totalNetPassive = dataValues.reduce((sum, val) => sum + val, 0);
   const monthsCount = filteredMonths.length;
   const avgMonthlyPassive = monthsCount > 0 ? (totalNetPassive / monthsCount) : 0;
 
-  // 🟢 อัปเดต UI กระดานสรุปผลช่วงเวลา
   const rangeTotalEl = document.getElementById('pass-range-total-val');
   const rangeLabelEl = document.getElementById('pass-range-label');
   const rangeCountEl = document.getElementById('pass-range-count-tag');
@@ -242,7 +248,7 @@ function renderPassiveIncomeChart() {
 
   if (rangeTotalEl) {
     rangeTotalEl.innerText = (totalNetPassive >= 0 ? '+' : '') + '฿' + formatNumber(totalNetPassive);
-    rangeTotalEl.className = `text-2xl font-black mt-0.5 ${totalNetPassive >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+    rangeTotalEl.className = `text-2xl font-black tabular-nums mt-0.5 sensitive-val ${totalNetPassive >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
   }
   if (rangeLabelEl) {
     rangeLabelEl.innerText = `ยอด Passive Income สุทธิสะสม (${startMonth} ถึง ${endMonth})`;
