@@ -1,5 +1,5 @@
 // ================= GEMINI API KEY MANAGEMENT =================
-const GEMINI_MODEL = 'gemini-3.8-flash';
+const GEMINI_MODEL = 'gemini-helium';
 
 function getGeminiEndpoint(apiKey) {
   return `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -132,7 +132,7 @@ async function processImageWithGemini(event) {
           2. Bond/Debenture/Mutual Fund tables: set "items" array with "symbol" (Code) and "nav" (Market unit price / NAV).
         `;
 
-        // ✅ ใช้ Gemini 3.8 Flash (gemini-3.8-flash)
+        // ✅ ใช้ Gemini Helium (gemini-helium)
         const response = await fetch(getGeminiEndpoint(apiKey), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -283,7 +283,7 @@ async function processPassiveIncomeImageWithGemini(event) {
       }
     `;
 
-    // ✅ ใช้ Gemini 3.8 Flash (gemini-3.8-flash)
+    // ✅ ใช้ Gemini Helium (gemini-helium)
     const response = await fetch(getGeminiEndpoint(apiKey), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -408,7 +408,7 @@ async function analyzeChartWithGemini(base64Data, statsText) {
   `;
 
   try {
-    // ✅ ใช้ Gemini 3.8 Flash (gemini-3.8-flash)
+    // ✅ ใช้ Gemini Helium (gemini-helium)
     const response = await fetch(getGeminiEndpoint(apiKey), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -468,7 +468,7 @@ async function analyzeNavTrendWithGemini(base64Data, statsText) {
   `;
 
   try {
-    // ✅ ใช้ Gemini 3.8 Flash (gemini-3.8-flash)
+    // ✅ ใช้ Gemini Helium (gemini-helium)
     const response = await fetch(getGeminiEndpoint(apiKey), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -535,7 +535,7 @@ async function analyzePortfolioHealthWithGemini(portfolioSummaryText) {
   `;
 
   try {
-    // ✅ ใช้ Gemini 3.8 Flash (gemini-3.8-flash)
+    // ✅ ใช้ Gemini Helium (gemini-helium)
     const response = await fetch(getGeminiEndpoint(apiKey), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
