@@ -126,7 +126,8 @@ function autoCalcMonthlyFund(fundId, changedField) {
 
   if (units > 0) {
     db.unitRecords[targetMonth][fundId] = units;
-    saveDB();
+  } else if (unitsEl && unitsEl.value.trim() === '') {
+    delete db.unitRecords[targetMonth][fundId];
   }
 
   scheduleAutoSave(fundId, totalEl.value);
@@ -371,18 +372,22 @@ function saveEntryMonth(month, { showToastFlag = true, silent = false } = {}) {
     if (input) db.records[month][f.id] = parseLocalNumber(input.value);
 
     const navInput = document.getElementById(`entry-nav-${f.id}`);
-    if (navInput && navInput.value) {
+    if (navInput) {
       const parsedNav = parseFloat(navInput.value);
       if (!isNaN(parsedNav) && parsedNav > 0) {
         db.navRecords[month][f.id] = parsedNav;
+      } else {
+        delete db.navRecords[month][f.id];
       }
     }
 
     const unitsInput = document.getElementById(`entry-units-${f.id}`);
-    if (unitsInput && unitsInput.value) {
+    if (unitsInput) {
       const parsedUnits = parseFloat(unitsInput.value);
       if (!isNaN(parsedUnits) && parsedUnits > 0) {
         db.unitRecords[month][f.id] = parsedUnits;
+      } else {
+        delete db.unitRecords[month][f.id];
       }
     }
   });

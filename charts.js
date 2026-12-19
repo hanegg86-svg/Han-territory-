@@ -141,8 +141,9 @@ function getMarketValueByFilter(filterVal, monthStr) {
     (db.funds || []).forEach(f => {
       const fundVal = record[f.id] || 0;
       if (f.subCategories && f.subCategories.length > 0) {
-        const subMatch = f.subCategories.find(s => (s.name || '').trim() === subName);
-        if (subMatch) totalSubVal += fundVal * (subMatch.weight / 100);
+        f.subCategories.forEach(s => {
+          if ((s.name || '').trim() === subName) totalSubVal += fundVal * ((s.weight || 0) / 100);
+        });
       } else if (subName === 'ยังไม่ได้ระบุประเภทย่อย') {
         totalSubVal += fundVal;
       }
@@ -166,8 +167,9 @@ function getCostBasisByFilter(filterVal, monthStr) {
     (db.funds || []).forEach(f => {
       const fundCost = calculateCumulativeCost(f.id, monthStr);
       if (f.subCategories && f.subCategories.length > 0) {
-        const subMatch = f.subCategories.find(s => (s.name || '').trim() === subName);
-        if (subMatch) totalSubCost += fundCost * (subMatch.weight / 100);
+        f.subCategories.forEach(s => {
+          if ((s.name || '').trim() === subName) totalSubCost += fundCost * ((s.weight || 0) / 100);
+        });
       } else if (subName === 'ยังไม่ได้ระบุประเภทย่อย') {
         totalSubCost += fundCost;
       }
@@ -508,16 +510,11 @@ async function triggerAIChartAnalysis() {
 ${periodSummaryText || 'ไม่มีข้อมูลช่วงเวลาย้อนหลัง'}
     `;
 
-    // 3. ยิงประมวลผลผ่าน Gemini API (ใช้ gemini-3.5-flash-lite)
+    // 3. ยิงประมวลผลผ่าน Gemini API (ใช้ gemini-4-hydrogen)
     const analysisResult = await analyzeChartWithGemini(base64Data, statsText);
 
     if (analysisResult && contentEl) {
-      let formattedHtml = analysisResult
-        .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
-        .replace(/### (.*?)\n/g, '<h4 class="font-bold text-slate-800 text-sm mt-2">$1</h4>')
-        .replace(/## (.*?)\n/g, '<h3 class="font-bold text-blue-700 text-sm mt-3">$1</h3>')
-        .replace(/\n/g, '<br>');
-      contentEl.innerHTML = formattedHtml;
+      contentEl.innerHTML = formatAIMarkdownToSafeHtml(analysisResult, 'text-blue-700');
       showToast('วิเคราะห์กราฟด้วย AI สำเร็จ!');
     }
   } catch (err) {

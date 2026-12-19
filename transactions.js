@@ -84,7 +84,7 @@ function renderTransactionsTable() {
         <td class="p-3 font-mono text-xs text-slate-500">${t.date}</td>
         <td class="p-3 font-semibold">${fundName}</td>
         <td class="p-3">${typeBadge}</td>
-        <td class="p-3 text-right font-mono text-slate-900">฿${formatNumber(t.amount)}</td>
+        <td class="p-3 text-right font-mono tabular-nums text-slate-900 sensitive-val">฿${formatNumber(t.amount)}</td>
         <td class="p-3 text-center">
           <button onclick="deleteTransaction('${t.id}')" class="px-2 py-1 bg-rose-50 hover:bg-rose-500 text-rose-500 hover:text-white border border-rose-200 hover:border-transparent rounded-lg text-xs font-bold transition-all">
             <i class="fa-solid fa-trash-can mr-1"></i> ลบ

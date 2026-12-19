@@ -286,7 +286,10 @@ function renderPassiveIncomeChart() {
   if (!canvas) return;
 
   const sortedMonths = Object.keys(db.records || {}).sort();
-  if (sortedMonths.length === 0) return;
+  if (sortedMonths.length === 0) {
+    if (passiveChart) { passiveChart.destroy(); passiveChart = null; }
+    return;
+  }
 
   const startEl = document.getElementById('pass-chart-start');
   const endEl = document.getElementById('pass-chart-end');
@@ -309,8 +312,9 @@ function renderPassiveIncomeChart() {
   const borderColors = dataValues.map(v => v >= 0 ? '#10b981' : '#ef4444');
 
   const totalNetPassive = dataValues.reduce((sum, val) => sum + val, 0);
-  const monthsCount = filteredMonths.length;
-  const avgMonthlyPassive = monthsCount > 0 ? (totalNetPassive / monthsCount) : 0;
+  const calculableMonthsCount = filteredMonths.filter(m => sortedMonths.indexOf(m) > 0).length;
+  const monthsCount = calculableMonthsCount;
+  const avgMonthlyPassive = calculableMonthsCount > 0 ? (totalNetPassive / calculableMonthsCount) : 0;
 
   const rangeTotalEl = document.getElementById('pass-range-total-val');
   const rangeLabelEl = document.getElementById('pass-range-label');

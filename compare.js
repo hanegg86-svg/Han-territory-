@@ -200,8 +200,8 @@ function getRetirementMilestoneStats() {
   // เทียบมูลค่าจริงของพอร์ตปัจจุบันกับเป้าหมาย
   const progressPct = totalTargetNeeded > 0 ? Math.min(100, (currentWealth / totalTargetNeeded) * 100) : 0;
   const shortfall = Math.max(0, totalTargetNeeded - currentWealth);
-  const monthsToRetire = Math.max(1, Math.round(yearsToRetire * 12));
-  const monthlySavingNeeded = shortfall / monthsToRetire;
+  const monthsToRetire = Math.round(yearsToRetire * 12);
+  const monthlySavingNeeded = monthsToRetire > 0 ? (shortfall / monthsToRetire) : 0;
 
   // คำนวณความเร็วเทียบเส้นตรงจากอายุ 25 (หรือ 30) ถึงอายุเกษียณ
   const workingSpan = Math.max(1, retireAge - 25);
@@ -250,9 +250,13 @@ function renderDashboardRetirementMilestone() {
   if (currEl) currEl.innerText = '฿' + formatNumber(stats.currentWealth);
   if (targetEl) targetEl.innerText = '฿' + formatNumber(stats.totalTargetNeeded);
   if (gapEl) {
-    gapEl.innerText = stats.shortfall > 0
-      ? `฿${formatNumber(stats.monthlySavingNeeded)} / เดือน`
-      : 'บรรลุเป้าหมายแล้ว 🎉';
+    if (stats.shortfall <= 0) {
+      gapEl.innerText = 'บรรลุเป้าหมายแล้ว 🎉';
+    } else if (stats.yearsToRetire <= 0) {
+      gapEl.innerText = 'ถึงอายุเกษียณแล้ว';
+    } else {
+      gapEl.innerText = `฿${formatNumber(stats.monthlySavingNeeded)} / เดือน`;
+    }
   }
   if (metaEl) {
     metaEl.innerText = `แผนเกษียณอายุ ${stats.retireAge} ปี (เหลืออีก ${stats.yearsToRetire} ปี) • ไลฟ์สไตล์ ฿${formatNumber(stats.monthlyExpenseToday)}/ด. • เงินเฟ้อ ${stats.inflationRate}%`;
@@ -488,16 +492,23 @@ function getTaxQuotaStats(yearStr) {
   insUsed = Math.max(0, insUsed);
 
   const isPvdOver15Pct = annualIncome > 0 && pfSelfUsed > (annualIncome * 0.15);
+  const isRmfOver30Pct = annualIncome > 0 && rmfUsed > rmfAloneMax;
   const pvdSelfDeductible = Math.min(pfSelfUsed, pvdSelfMax);
-  const retirementTotalUsed = rmfUsed + pvdSelfDeductible;
+  const rmfDeductible = annualIncome > 0 ? Math.min(rmfUsed, rmfAloneMax) : rmfUsed;
+  const retirementTotalUsed = rmfDeductible + pvdSelfDeductible;
 
   const employerNote = pfEmployerTotal > 0
     ? ` (ไม่รวมนายจ้าง ฿${formatNumber(pfEmployerTotal)})`
     : ' (ไม่รวมส่วนสมทบนายจ้าง)';
 
-  const pvdWarning = isPvdOver15Pct
-    ? `⚠️ PVD ส่วนตนเองเกินเพดาน 15% ของรายได้ (นับลดหย่อนสูงสุด ฿${formatNumber(pvdSelfMax)})`
-    : '';
+  const warningParts = [];
+  if (isRmfOver30Pct) {
+    warningParts.push(`⚠️ RMF เกินเพดาน 30% ของรายได้ (นับลดหย่อนสูงสุด ฿${formatNumber(rmfAloneMax)})`);
+  }
+  if (isPvdOver15Pct) {
+    warningParts.push(`⚠️ PVD ส่วนตนเองเกินเพดาน 15% ของรายได้ (นับลดหย่อนสูงสุด ฿${formatNumber(pvdSelfMax)})`);
+  }
+  const pvdWarning = warningParts.join(' • ');
 
   const rmfSourceCount = rmfList.length + (pfSelfUsed > 0 ? 1 : 0);
 
@@ -929,16 +940,11 @@ ${subLines}
 ${taxLines}
     `;
 
-    // ✅ เรียกใช้ gemini-3.5-flash-lite ผ่าน api-gemini.js
+    // ✅ เรียกใช้ Gemini 4 Hydrogen (gemini-4-hydrogen) ผ่าน api-gemini.js
     const brief = await analyzePortfolioHealthWithGemini(summaryText);
 
     if (brief && contentEl) {
-      let formattedHtml = brief
-        .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
-        .replace(/### (.*?)\n/g, '<h4 class="font-bold text-slate-800 text-sm mt-3 mb-1">$1</h4>')
-        .replace(/## (.*?)\n/g, '<h3 class="font-bold text-indigo-700 text-sm mt-4 mb-1.5 pb-1 border-b border-indigo-100">$1</h3>')
-        .replace(/\n/g, '<br>');
-      contentEl.innerHTML = formattedHtml;
+      contentEl.innerHTML = formatAIMarkdownToSafeHtml(brief, 'text-indigo-700');
       showToast('สรุปสุขภาพพอร์ตด้วย AI สำเร็จ!');
     }
   } catch (err) {

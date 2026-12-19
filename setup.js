@@ -133,7 +133,16 @@ function deleteFund(id) {
       Object.keys(db.records).forEach(month => { if (db.records[month] && db.records[month][id] !== undefined) delete db.records[month][id]; });
     }
     if (db.transactions) {
-      db.transactions = db.transactions.filter(t => t.fundId !== id); 
+      db.transactions = db.transactions.filter(t => t.fundId !== id);
+    }
+    if (db.navRecords) {
+      Object.keys(db.navRecords).forEach(month => { if (db.navRecords[month] && db.navRecords[month][id] !== undefined) delete db.navRecords[month][id]; });
+    }
+    if (db.unitRecords) {
+      Object.keys(db.unitRecords).forEach(month => { if (db.unitRecords[month] && db.unitRecords[month][id] !== undefined) delete db.unitRecords[month][id]; });
+    }
+    if (db.taxSettings && db.taxSettings.fundOverrides && db.taxSettings.fundOverrides[id] !== undefined) {
+      delete db.taxSettings.fundOverrides[id];
     }
     saveDB(); renderSetupTab();
   }

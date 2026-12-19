@@ -302,7 +302,7 @@ async function factoryReset() {
 
 // ================= BACKUP / RESTORE / EXPORT =================
 function backupToJson() {
-  const payload = { app: 'Pro Wealth Tracker PWA', version: 'v3.6.3', exportedAt: new Date().toISOString(), data: db };
+  const payload = { app: 'Pro Wealth Tracker PWA', version: 'v3.8.0', exportedAt: new Date().toISOString(), data: db };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -336,6 +336,10 @@ function restoreFromJson() {
       }
       db = restoreData;
       ensureDbSchema();
+      selectedSubCatsForCompare = [];
+      activeEntryMonth = '';
+      entryDirty = false;
+      renderUsingCarryForward = false;
 
       saveDB();
       input.value = '';

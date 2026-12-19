@@ -413,16 +413,11 @@ async function triggerAINavAnalysis() {
 ${recentHistory}
     `;
 
-    // ✅ ส่งวิเคราะห์ผ่าน Gemini API (ใช้ gemini-3.5-flash-lite)
+    // ✅ ส่งวิเคราะห์ผ่าน Gemini API (ใช้ gemini-4-hydrogen)
     const analysisResult = await analyzeNavTrendWithGemini(base64Data, statsText);
 
     if (analysisResult && contentEl) {
-      let formattedHtml = analysisResult
-        .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
-        .replace(/### (.*?)\n/g, '<h4 class="font-bold text-slate-800 text-sm mt-3 mb-1">$1</h4>')
-        .replace(/## (.*?)\n/g, '<h3 class="font-bold text-blue-700 text-base mt-4 mb-2 pb-1 border-b border-slate-100">$1</h3>')
-        .replace(/\n/g, '<br>');
-      contentEl.innerHTML = formattedHtml;
+      contentEl.innerHTML = formatAIMarkdownToSafeHtml(analysisResult, 'text-blue-700');
       showToast('วิเคราะห์ทิศทาง NAV สำเร็จ!');
     }
   } catch (err) {

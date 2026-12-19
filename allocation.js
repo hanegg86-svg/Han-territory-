@@ -148,10 +148,10 @@ function calculateAllocation(shouldSaveState = false) {
 
   const badge = document.getElementById('alloc-sum-badge');
   const errorMsg = document.getElementById('alloc-error-msg');
-  if(badge) badge.innerText = sumTargets + '%';
+  if(badge) badge.innerText = Number(sumTargets.toFixed(2)) + '%';
 
   if(badge && errorMsg) {
-    if (sumTargets !== 100 && inputs.length > 0) {
+    if (Math.abs(sumTargets - 100) > 0.01 && inputs.length > 0) {
       badge.className = "px-2.5 py-1 text-xs font-extrabold rounded-lg bg-rose-500 text-white";
       errorMsg.classList.remove('hidden');
     } else {
@@ -256,6 +256,7 @@ function calculateAllocation(shouldSaveState = false) {
     const donutLabels = normalizedSelected;
     const actualData = normalizedSelected.map(sub => totalWealthInGroup > 0 ? ((currentSubTotals[sub] || 0) / totalWealthInGroup) * 100 : 0);
     const targetData = normalizedSelected.map(sub => targets[sub] || 0);
+    const donutColors = normalizedSelected.map((_, idx) => SUB_COLORS[idx % SUB_COLORS.length]);
 
     allocChart = new Chart(ctxDonut, {
       type: 'doughnut',
@@ -265,7 +266,7 @@ function calculateAllocation(shouldSaveState = false) {
           {
             label: 'สัดส่วนจริงในกลุ่ม (%)',
             data: actualData,
-            backgroundColor: SUB_COLORS,
+            backgroundColor: donutColors,
             borderColor: '#ffffff',
             borderWidth: 2,
             weight: 1.5
@@ -273,8 +274,8 @@ function calculateAllocation(shouldSaveState = false) {
           {
             label: 'เป้าหมายในกลุ่ม (%)',
             data: targetData,
-            backgroundColor: SUB_COLORS.map(c => c + '33'),
-            borderColor: SUB_COLORS,
+            backgroundColor: donutColors.map(c => c + '33'),
+            borderColor: donutColors,
             borderWidth: 1,
             weight: 0.8
           }
@@ -435,8 +436,9 @@ function renderPortfolioTrendChart(monthsArray) {
       (db.funds || []).forEach(f => {
         const val = (db.records && db.records[m]) ? db.records[m][f.id] || 0 : 0;
         if (f.subCategories && f.subCategories.length > 0) {
-          const match = f.subCategories.find(s => (s.name || '').trim() === subName);
-          if(match) monthVal += val * (match.weight / 100);
+          f.subCategories.forEach(s => {
+            if ((s.name || '').trim() === subName) monthVal += val * ((s.weight || 0) / 100);
+          });
         } else if (subName === 'ยังไม่ได้ระบุประเภทย่อย') {
           monthVal += val;
         }

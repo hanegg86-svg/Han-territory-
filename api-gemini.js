@@ -1,4 +1,36 @@
 // ================= GEMINI API KEY MANAGEMENT =================
+const GEMINI_MODEL = 'gemini-4-hydrogen';
+
+function getGeminiEndpoint(apiKey) {
+  return `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
+}
+
+// ดึงข้อความผลลัพธ์จาก Gemini (รองรับกรณีมีหลาย parts หรือ thinking parts)
+function extractGeminiText(resData) {
+  const parts = resData?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) return '';
+  const nonThoughtText = parts
+    .filter(p => typeof p.text === 'string' && !p.thought)
+    .map(p => p.text)
+    .join('')
+    .trim();
+  if (nonThoughtText) return nonThoughtText;
+  return parts
+    .filter(p => typeof p.text === 'string')
+    .map(p => p.text)
+    .join('')
+    .trim();
+}
+
+// แปลง Markdown จาก AI เป็น HTML อย่างปลอดภัย (ป้องกัน XSS และไม่ให้เครื่องหมาย < > หาย)
+function formatAIMarkdownToSafeHtml(mdText, headingColorClass = 'text-blue-700') {
+  const safe = escapeHtml(mdText || '');
+  return safe
+    .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
+    .replace(/^### (.*)$/gm, '<h4 class="font-bold text-slate-800 text-sm mt-3 mb-1">$1</h4>')
+    .replace(/^## (.*)$/gm, `<h3 class="font-bold ${headingColorClass} text-sm mt-4 mb-1.5 pb-1 border-b border-slate-100">$1</h3>`)
+    .replace(/\n/g, '<br>');
+}
 function getStoredApiKey() { return localStorage.getItem('GEMINI_API_KEY') || ''; }
 
 function saveApiKey() {
@@ -100,8 +132,8 @@ async function processImageWithGemini(event) {
           2. Bond/Debenture/Mutual Fund tables: set "items" array with "symbol" (Code) and "nav" (Market unit price / NAV).
         `;
 
-        // ✅ ใช้ gemini-3.5-flash-lite ตรงตามที่กำหนด
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`, {
+        // ✅ ใช้ Gemini 4 Hydrogen (gemini-4-hydrogen)
+        const response = await fetch(getGeminiEndpoint(apiKey), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -121,12 +153,11 @@ async function processImageWithGemini(event) {
           continue;
         }
 
-        if (!resData.candidates || !resData.candidates[0] || !resData.candidates[0].content || !resData.candidates[0].content.parts || !resData.candidates[0].content.parts[0]) {
+        let rawText = extractGeminiText(resData);
+        if (!rawText) {
           console.warn("Gemini response is empty or blocked:", resData);
           continue;
         }
-
-        let rawText = resData.candidates[0].content.parts[0].text.trim();
 
         rawText = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
         const firstBrace = rawText.indexOf('{');
@@ -171,10 +202,9 @@ async function processImageWithGemini(event) {
                 const fName = (f.name || '').toUpperCase().trim();
                 if (!fSymbol && !fName) return false;
 
-                return fSymbol === scannedCode ||
-                       fName === scannedCode ||
-                       scannedCode.startsWith(fSymbol) ||
-                       fSymbol.startsWith(scannedCode);
+                return (fSymbol !== '' && fSymbol === scannedCode) ||
+                       (fName !== '' && fName === scannedCode) ||
+                       (fSymbol !== '' && (scannedCode.startsWith(fSymbol) || fSymbol.startsWith(scannedCode)));
               });
 
               if (matchedFund) {
@@ -253,8 +283,8 @@ async function processPassiveIncomeImageWithGemini(event) {
       }
     `;
 
-    // ✅ ใช้ gemini-3.5-flash-lite ตรงตามที่กำหนด
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`, {
+    // ✅ ใช้ Gemini 4 Hydrogen (gemini-4-hydrogen)
+    const response = await fetch(getGeminiEndpoint(apiKey), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -274,13 +304,12 @@ async function processPassiveIncomeImageWithGemini(event) {
       return;
     }
 
-    if (!resData.candidates || !resData.candidates[0] || !resData.candidates[0].content || !resData.candidates[0].content.parts || !resData.candidates[0].content.parts[0]) {
+    let rawText = extractGeminiText(resData);
+    if (!rawText) {
       console.error("Gemini response candidate missing:", resData);
       alert('Gemini ไม่สามารถประมวลผลข้อความจากภาพนี้ได้ กรุณาลองใหม่อีกครั้ง');
       return;
     }
-
-    let rawText = resData.candidates[0].content.parts[0].text.trim();
     rawText = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
     const firstBrace = rawText.indexOf('{');
     const lastBrace = rawText.lastIndexOf('}');
@@ -379,8 +408,8 @@ async function analyzeChartWithGemini(base64Data, statsText) {
   `;
 
   try {
-    // ✅ ใช้ gemini-3.5-flash-lite ตรงตามที่กำหนด
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`, {
+    // ✅ ใช้ Gemini 4 Hydrogen (gemini-4-hydrogen)
+    const response = await fetch(getGeminiEndpoint(apiKey), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -400,12 +429,13 @@ async function analyzeChartWithGemini(base64Data, statsText) {
       return null;
     }
 
-    if (!resData.candidates || !resData.candidates[0] || !resData.candidates[0].content || !resData.candidates[0].content.parts || !resData.candidates[0].content.parts[0]) {
+    const text = extractGeminiText(resData);
+    if (!text) {
       alert('Gemini ไม่สามารถวิเคราะห์ภาพกราฟนี้ได้ กรุณาลองใหม่อีกครั้ง');
       return null;
     }
 
-    return resData.candidates[0].content.parts[0].text;
+    return text;
   } catch (err) {
     console.error("Analyze Error:", err);
     alert('เกิดข้อผิดพลาดในการวิเคราะห์กราฟ: ' + err.message);
@@ -438,8 +468,8 @@ async function analyzeNavTrendWithGemini(base64Data, statsText) {
   `;
 
   try {
-    // ✅ ใช้ gemini-3.5-flash-lite ตรงตามที่กำหนด
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`, {
+    // ✅ ใช้ Gemini 4 Hydrogen (gemini-4-hydrogen)
+    const response = await fetch(getGeminiEndpoint(apiKey), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -459,12 +489,13 @@ async function analyzeNavTrendWithGemini(base64Data, statsText) {
       return null;
     }
 
-    if (!resData.candidates || !resData.candidates[0] || !resData.candidates[0].content || !resData.candidates[0].content.parts || !resData.candidates[0].content.parts[0]) {
+    const text = extractGeminiText(resData);
+    if (!text) {
       alert('Gemini ไม่สามารถวิเคราะห์ภาพกราฟ NAV นี้ได้ กรุณาลองใหม่อีกครั้ง');
       return null;
     }
 
-    return resData.candidates[0].content.parts[0].text;
+    return text;
   } catch (err) {
     console.error("Analyze NAV Error:", err);
     alert('เกิดข้อผิดพลาดในการวิเคราะห์กราฟ NAV: ' + err.message);
@@ -504,8 +535,8 @@ async function analyzePortfolioHealthWithGemini(portfolioSummaryText) {
   `;
 
   try {
-    // ✅ ใช้ gemini-3.5-flash-lite ตรงตามที่กำหนด
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`, {
+    // ✅ ใช้ Gemini 4 Hydrogen (gemini-4-hydrogen)
+    const response = await fetch(getGeminiEndpoint(apiKey), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -522,12 +553,13 @@ async function analyzePortfolioHealthWithGemini(portfolioSummaryText) {
       return null;
     }
 
-    if (!resData.candidates || !resData.candidates[0] || !resData.candidates[0].content || !resData.candidates[0].content.parts || !resData.candidates[0].content.parts[0]) {
+    const text = extractGeminiText(resData);
+    if (!text) {
       alert('Gemini ไม่สามารถประมวลผลสุขภาพพอร์ตได้ในขณะนี้ กรุณาลองใหม่อีกครั้ง');
       return null;
     }
 
-    return resData.candidates[0].content.parts[0].text;
+    return text;
   } catch (err) {
     console.error("Portfolio Health Check Error:", err);
     alert('เกิดข้อผิดพลาดในการวิเคราะห์สุขภาพพอร์ต: ' + err.message);
