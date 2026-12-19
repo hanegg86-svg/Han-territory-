@@ -113,114 +113,112 @@ async function processImageWithGemini(event) {
   let matchedCount = 0;
 
   try {
-    for (let file of files) {
-      try {
-        const { base64Data, mimeType } = await readFileAsBase64(file);
+    // อ่านไฟล์ภาพทั้งหมดและรวมส่งใน 1 Request เดียว (ประหยัดโควตา RPM)
+    const encodedImages = await Promise.all(Array.from(files).map(file => readFileAsBase64(file)));
 
-        const promptText = `
-          Analyze this screenshot. It can be a Portfolio Overview, Mutual Fund list, or Bond/Debenture table.
-          Extract investment values and return ONLY valid JSON (no markdown, no code block).
+    const promptText = `
+      Analyze ALL ${encodedImages.length} attached screenshot(s). Each image can be a Portfolio Overview, Mutual Fund list, or Bond/Debenture table.
+      Extract and merge ALL investment values across all images and return ONLY a single valid JSON object (no markdown, no code block).
 
-          Expected JSON format:
-          {
-            "portfolio": {"cash": 0, "stock": 0},
-            "items": [{"symbol": "CODE", "nav": 0}]
-          }
+      Expected JSON format:
+      {
+        "portfolio": {"cash": 0, "stock": 0},
+        "items": [{"symbol": "CODE", "nav": 0}]
+      }
 
-          Rules:
-          1. Portfolio Overview ("รายละเอียดสินทรัพย์"): set "portfolio" with "cash" and "stock" values.
-          2. Bond/Debenture/Mutual Fund tables: set "items" array with "symbol" (Code) and "nav" (Market unit price / NAV).
-        `;
+      Rules:
+      1. Portfolio Overview ("รายละเอียดสินทรัพย์"): set "portfolio" with "cash" and "stock" values (if none of the images is a Portfolio Overview, keep both 0).
+      2. Bond/Debenture/Mutual Fund tables: combine all unique entries from all images into the "items" array with "symbol" (Code) and "nav" (Market unit price / NAV).
+    `;
 
-        // ✅ ใช้ Gemini Helium (gemini-helium)
-        const response = await fetch(getGeminiEndpoint(apiKey), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{
-              parts: [
-                { text: promptText },
-                { inline_data: { mime_type: mimeType, data: base64Data } }
-              ]
-            }]
-          })
+    const requestParts = [
+      { text: promptText },
+      ...encodedImages.map(img => ({
+        inline_data: { mime_type: img.mimeType, data: img.base64Data }
+      }))
+    ];
+
+    // ✅ ใช้ Gemini Helium (gemini-helium) แบบ Batch 1 Request รวมทุกภาพ
+    const response = await fetch(getGeminiEndpoint(apiKey), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: requestParts }]
+      })
+    });
+
+    const resData = await response.json();
+    if (resData.error) {
+      console.error("Gemini Error:", resData.error);
+      alert('Gemini Error: ' + resData.error.message);
+      return;
+    }
+
+    let rawText = extractGeminiText(resData);
+    if (!rawText) {
+      console.warn("Gemini response is empty or blocked:", resData);
+      alert('Gemini ไม่สามารถประมวลผลข้อความจากภาพเหล่านี้ได้ กรุณาลองใหม่อีกครั้ง');
+      return;
+    }
+
+    rawText = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
+    const firstBrace = rawText.indexOf('{');
+    const lastBrace = rawText.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace !== -1) {
+      rawText = rawText.substring(firstBrace, lastBrace + 1);
+    }
+
+    const parsedData = JSON.parse(rawText);
+
+    if (parsedData.portfolio && (parseLocalNumber(parsedData.portfolio.cash) > 0 || parseLocalNumber(parsedData.portfolio.stock) > 0)) {
+      const cashVal = parseLocalNumber(parsedData.portfolio.cash);
+      const stockVal = parseLocalNumber(parsedData.portfolio.stock);
+      const totalStockPlusCash = cashVal + stockVal;
+
+      if (totalStockPlusCash > 0) {
+        const matchedStockFund = db.funds.find(f => {
+          const fSymbol = (f.symbol || '').toUpperCase().trim();
+          const fName = (f.name || '').toUpperCase().trim();
+          return fSymbol === 'หุ้น' || fName === 'หุ้น' || fSymbol === 'STOCK' || fName.includes('หุ้น');
         });
 
-        const resData = await response.json();
-        if (resData.error) {
-          console.error("Gemini Error:", resData.error);
-          alert('Gemini Error: ' + resData.error.message);
-          continue;
+        if (matchedStockFund) {
+          const totalInput = document.getElementById(`entry-${matchedStockFund.id}`);
+          if (totalInput) {
+            totalInput.value = formatNumber(totalStockPlusCash);
+            autoCalcMonthlyFund(matchedStockFund.id, 'total');
+            matchedCount++;
+          }
         }
+      }
+    }
 
-        let rawText = extractGeminiText(resData);
-        if (!rawText) {
-          console.warn("Gemini response is empty or blocked:", resData);
-          continue;
-        }
+    if (Array.isArray(parsedData.items) && parsedData.items.length > 0) {
+      parsedData.items.forEach(item => {
+        const scannedCode = (item.symbol || '').toUpperCase().trim();
+        const navVal = parseLocalNumber(item.nav);
 
-        rawText = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
-        const firstBrace = rawText.indexOf('{');
-        const lastBrace = rawText.lastIndexOf('}');
-        if (firstBrace !== -1 && lastBrace !== -1) {
-          rawText = rawText.substring(firstBrace, lastBrace + 1);
-        }
+        if (scannedCode && navVal > 0) {
+          const matchedFund = db.funds.find(f => {
+            const fSymbol = (f.symbol || '').toUpperCase().trim();
+            const fName = (f.name || '').toUpperCase().trim();
+            if (!fSymbol && !fName) return false;
 
-        const parsedData = JSON.parse(rawText);
+            return (fSymbol !== '' && fSymbol === scannedCode) ||
+                   (fName !== '' && fName === scannedCode) ||
+                   (fSymbol !== '' && (scannedCode.startsWith(fSymbol) || fSymbol.startsWith(scannedCode)));
+          });
 
-        if (parsedData.portfolio && (parsedData.portfolio.cash > 0 || parsedData.portfolio.stock > 0)) {
-          const cashVal = parseLocalNumber(parsedData.portfolio.cash);
-          const stockVal = parseLocalNumber(parsedData.portfolio.stock);
-          const totalStockPlusCash = cashVal + stockVal;
-
-          if (totalStockPlusCash > 0) {
-            const matchedStockFund = db.funds.find(f => {
-              const fSymbol = (f.symbol || '').toUpperCase().trim();
-              const fName = (f.name || '').toUpperCase().trim();
-              return fSymbol === 'หุ้น' || fName === 'หุ้น' || fSymbol === 'STOCK' || fName.includes('หุ้น');
-            });
-
-            if (matchedStockFund) {
-              const totalInput = document.getElementById(`entry-${matchedStockFund.id}`);
-              if (totalInput) {
-                totalInput.value = formatNumber(totalStockPlusCash);
-                autoCalcMonthlyFund(matchedStockFund.id, 'total');
-                matchedCount++;
-              }
+          if (matchedFund) {
+            const navEl = document.getElementById(`entry-nav-${matchedFund.id}`);
+            if (navEl) {
+              navEl.value = navVal;
+              autoCalcMonthlyFund(matchedFund.id, 'nav');
+              matchedCount++;
             }
           }
         }
-
-        if (Array.isArray(parsedData.items) && parsedData.items.length > 0) {
-          parsedData.items.forEach(item => {
-            const scannedCode = (item.symbol || '').toUpperCase().trim();
-            const navVal = parseLocalNumber(item.nav);
-
-            if (scannedCode && navVal > 0) {
-              const matchedFund = db.funds.find(f => {
-                const fSymbol = (f.symbol || '').toUpperCase().trim();
-                const fName = (f.name || '').toUpperCase().trim();
-                if (!fSymbol && !fName) return false;
-
-                return (fSymbol !== '' && fSymbol === scannedCode) ||
-                       (fName !== '' && fName === scannedCode) ||
-                       (fSymbol !== '' && (scannedCode.startsWith(fSymbol) || fSymbol.startsWith(scannedCode)));
-              });
-
-              if (matchedFund) {
-                const navEl = document.getElementById(`entry-nav-${matchedFund.id}`);
-                if (navEl) {
-                  navEl.value = navVal;
-                  autoCalcMonthlyFund(matchedFund.id, 'nav');
-                  matchedCount++;
-                }
-              }
-            }
-          });
-        }
-      } catch (fileErr) {
-        console.error("Error processing file:", file.name, fileErr);
-      }
+      });
     }
 
     if (matchedCount > 0) {
