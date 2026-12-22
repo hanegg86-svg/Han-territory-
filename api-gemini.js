@@ -1,8 +1,9 @@
 // ================= GEMINI API KEY MANAGEMENT =================
 const GEMINI_MODEL = 'gemini-helium';
+const GEMINI_OCR_MODEL = 'gemini-3.5-flash-lite';
 
-function getGeminiEndpoint(apiKey) {
-  return `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
+function getGeminiEndpoint(apiKey, model = GEMINI_MODEL) {
+  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
 }
 
 // ดึงข้อความผลลัพธ์จาก Gemini (รองรับกรณีมีหลาย parts หรือ thinking parts)
@@ -138,8 +139,8 @@ async function processImageWithGemini(event) {
       }))
     ];
 
-    // ✅ ใช้ Gemini Helium (gemini-helium) แบบ Batch 1 Request รวมทุกภาพ
-    const response = await fetch(getGeminiEndpoint(apiKey), {
+    // ✅ ใช้ Gemini 3.5 Flash-Lite (gemini-3.5-flash-lite) แบบ Batch 1 Request รวมทุกภาพ
+    const response = await fetch(getGeminiEndpoint(apiKey, GEMINI_OCR_MODEL), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -281,8 +282,8 @@ async function processPassiveIncomeImageWithGemini(event) {
       }
     `;
 
-    // ✅ ใช้ Gemini Helium (gemini-helium)
-    const response = await fetch(getGeminiEndpoint(apiKey), {
+    // ✅ ใช้ Gemini 3.5 Flash-Lite (gemini-3.5-flash-lite)
+    const response = await fetch(getGeminiEndpoint(apiKey, GEMINI_OCR_MODEL), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
