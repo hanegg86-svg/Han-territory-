@@ -34,6 +34,11 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
 
   <style>
+    html, body {
+      overflow-x: clip;
+      max-width: 100%;
+    }
+
     body {
       font-family: 'IBM Plex Sans Thai', system-ui, -apple-system, sans-serif;
     }
@@ -93,7 +98,7 @@
 </head>
 
 <body class="bg-slate-50 p-2 md:p-6 font-sans text-slate-800 pb-24">
-  <div class="max-w-6xl mx-auto space-y-5">
+  <div class="max-w-6xl mx-auto space-y-5 w-full min-w-0">
 
     <!-- PWA Install Banner -->
     <div id="pwa-install-banner" class="hidden bg-gradient-to-r from-blue-600 to-indigo-700 text-white p-4 rounded-2xl shadow-lg flex justify-between items-center">
@@ -118,7 +123,7 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">Pro Wealth Tracker</h1>
-            <span class="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">v3.8.4</span>
+            <span class="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">v3.8.5</span>
           </div>
           <p class="text-xs md:text-sm text-slate-500">ระบบจัดการพอร์ตลงทุนส่วนบุคคล (PWA Mobile Edition)</p>
         </div>
@@ -266,10 +271,10 @@
             <h2 class="text-lg md:text-xl font-bold text-slate-900">เปรียบเทียบการเติบโตรายปี (YoY)</h2>
             <p class="text-xs md:text-sm text-slate-500">ระบบจะดึงยอดของเดือนล่าสุดที่มีการบันทึกในแต่ละปีมาเปรียบเทียบ</p>
           </div>
-          <div class="flex items-center space-x-3 bg-slate-50 p-2 rounded-xl border border-slate-200">
-            <select id="comp-year1" onchange="renderCompareDashboard()" class="p-2 border border-slate-300 rounded-lg text-sm font-bold outline-none cursor-pointer bg-white"></select>
-            <span class="text-slate-400 text-xs font-extrabold">VS</span>
-            <select id="comp-year2" onchange="renderCompareDashboard()" class="p-2 border border-slate-300 rounded-lg text-sm font-bold outline-none cursor-pointer bg-white"></select>
+          <div class="w-full md:w-auto flex items-center gap-2 sm:gap-3 bg-slate-50 p-2 rounded-xl border border-slate-200">
+            <select id="comp-year1" onchange="renderCompareDashboard()" class="flex-1 min-w-0 p-2 border border-slate-300 rounded-lg text-sm font-bold outline-none cursor-pointer bg-white"></select>
+            <span class="text-slate-400 text-xs font-extrabold shrink-0">VS</span>
+            <select id="comp-year2" onchange="renderCompareDashboard()" class="flex-1 min-w-0 p-2 border border-slate-300 rounded-lg text-sm font-bold outline-none cursor-pointer bg-white"></select>
           </div>
         </div>
 
@@ -318,10 +323,10 @@
             <h2 class="text-lg md:text-xl font-bold text-slate-900">เปรียบเทียบการเติบโตรายเดือน (MoM)</h2>
             <p class="text-xs md:text-sm text-slate-500">เลือกรอบเดือน 2 ช่วงเพื่อดูการเปลี่ยนแปลงของสินทรัพย์</p>
           </div>
-          <div class="flex items-center space-x-3 bg-slate-50 p-2 rounded-xl border border-slate-200">
-            <input type="month" id="mcomp-month1" onchange="renderMonthCompareDashboard()" class="p-2 border border-slate-300 rounded-lg text-sm font-bold outline-none cursor-pointer bg-white">
-            <span class="text-slate-400 text-xs font-extrabold">VS</span>
-            <input type="month" id="mcomp-month2" onchange="renderMonthCompareDashboard()" class="p-2 border border-slate-300 rounded-lg text-sm font-bold outline-none cursor-pointer bg-white">
+          <div class="w-full md:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-slate-50 p-2 rounded-xl border border-slate-200">
+            <input type="month" id="mcomp-month1" onchange="renderMonthCompareDashboard()" class="w-full sm:w-auto min-w-0 p-2 border border-slate-300 rounded-lg text-sm font-bold outline-none cursor-pointer bg-white">
+            <span class="text-slate-400 text-xs font-extrabold text-center shrink-0">VS</span>
+            <input type="month" id="mcomp-month2" onchange="renderMonthCompareDashboard()" class="w-full sm:w-auto min-w-0 p-2 border border-slate-300 rounded-lg text-sm font-bold outline-none cursor-pointer bg-white">
           </div>
         </div>
 
@@ -373,14 +378,14 @@
             </h2>
             <p class="text-xs md:text-sm text-slate-500 mt-0.5">ดึงยอดซื้อ RMF / Thai ESG / ประกัน จากแท็บ <b>ประวัติซื้อขาย</b> และดึง <b>PVD ส่วนตนเอง</b> จากแท็บ Passive Income (ไม่รวมส่วนสมทบนายจ้าง)</p>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="w-full md:w-auto flex flex-wrap items-center gap-2">
             <select id="tax-year-select" onchange="renderTaxQuotaTracker()" class="p-2 border border-slate-300 rounded-xl text-xs font-bold outline-none bg-slate-50 cursor-pointer"></select>
-            <div class="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
-              <label class="text-[11px] font-bold text-slate-600 whitespace-nowrap">รายได้ทั้งปี (บ.):</label>
+            <div class="flex-1 sm:flex-initial min-w-0 flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
+              <label class="text-[11px] font-bold text-slate-600 whitespace-nowrap shrink-0">รายได้ทั้งปี (บ.):</label>
               <input type="text" inputmode="decimal" id="tax-annual-income" placeholder="ไม่ระบุ = เพดานสูงสุด"
                      oninput="onTaxSettingsChange()"
                      onblur="this.value = parseLocalNumber(this.value) ? formatNumber(parseLocalNumber(this.value)) : ''"
-                     class="w-32 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-mono font-bold text-blue-700 outline-none focus:border-blue-500 sensitive-val">
+                     class="w-full sm:w-32 min-w-0 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-mono font-bold text-blue-700 outline-none focus:border-blue-500 sensitive-val">
             </div>
           </div>
         </div>
