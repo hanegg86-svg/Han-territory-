@@ -249,32 +249,21 @@ function parseNavItems(payload) {
   return rows;
 }
 
-// Detected working mode for /v2/fund/daily-info/nav
-let detectedNavQueryMode = null;
-
-async function fetchNavRowsByMode(mode, projId, startDate, endDate) {
-  const startCompact = startDate.replace(/-/g, '');
-  const endCompact = endDate.replace(/-/g, '');
-
-  const baseParams = { proj_id: projId, page_size: 100 };
-  if (mode === 'ymd_compact') {
-    baseParams.nav_date_start = startCompact;
-    baseParams.nav_date_end = endCompact;
-  } else if (mode === 'ymd_dash_past') {
-    baseParams.nav_date_start = startDate;
-    baseParams.nav_date_end = endDate;
-  } else if (mode === 'sort_desc') {
-    baseParams.sort = '-nav_date';
-  } else if (mode === 'order_desc') {
-    baseParams.order = 'desc';
-  }
-
+/**
+ * Fetch NAV rows for a single proj_id between start_nav_date and end_nav_date (YYYY-MM-DD).
+ */
+async function fetchNavHistoryForProject(projId, startDate, endDate) {
   const rows = [];
   const seenCursors = new Set();
   let cursor = null;
 
   for (let page = 1; page <= 5; page++) {
-    const params = { ...baseParams };
+    const params = {
+      proj_id: projId,
+      start_nav_date: startDate,
+      end_nav_date: endDate,
+      page_size: 100,
+    };
     if (cursor) params.next_cursor = cursor;
 
     const payload = await fetchSecV2('/fund/daily-info/nav', params);
@@ -289,36 +278,10 @@ async function fetchNavRowsByMode(mode, projId, startDate, endDate) {
     cursor = nextCursor;
     await sleep(REQUEST_DELAY_MS);
   }
+
+  // Sort newest navDate first
+  rows.sort((a, b) => b.navDate.localeCompare(a.navDate));
   return rows;
-}
-
-/**
- * Fetch NAV rows for a single proj_id over recent business days, auto-detecting
- * the exact query parameter format accepted by SEC API v2.
- */
-async function fetchNavHistoryForProject(projId, startDate, endDate) {
-  const modesToTry = detectedNavQueryMode
-    ? [detectedNavQueryMode]
-    : ['ymd_compact', 'ymd_dash_past', 'sort_desc', 'order_desc', 'bare'];
-
-  for (const mode of modesToTry) {
-    try {
-      const rows = await fetchNavRowsByMode(mode, projId, startDate, endDate);
-      if (!detectedNavQueryMode) {
-        detectedNavQueryMode = mode;
-        console.log(`  [INFO] Detected working SEC v2 NAV query mode: "${mode}" (rows: ${rows.length})`);
-      }
-      rows.sort((a, b) => b.navDate.localeCompare(a.navDate));
-      return rows;
-    } catch (err) {
-      if (String(err.message).includes('HTTP 400') && !detectedNavQueryMode) {
-        console.log(`  [INFO] Query mode "${mode}" rejected with 400: ${err.message}`);
-        continue;
-      }
-      throw err;
-    }
-  }
-  return [];
 }
 
 function pickLatestNavRow(symbol, projAbbrName, rows) {
