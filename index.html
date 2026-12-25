@@ -123,7 +123,7 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">Pro Wealth Tracker</h1>
-            <span class="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">v3.8.5</span>
+            <span class="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">v3.9.0</span>
           </div>
           <p class="text-xs md:text-sm text-slate-500">ระบบจัดการพอร์ตลงทุนส่วนบุคคล (PWA Mobile Edition)</p>
         </div>
@@ -1166,6 +1166,24 @@
           <i class="fa-solid fa-camera mr-1.5"></i> สแกนภาพสกรีนช็อต
           <input type="file" id="nav-image-input" accept="image/*" multiple onchange="processImageWithGemini(event)" class="hidden">
         </label>
+      </div>
+
+      <div class="bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 p-4 rounded-xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 shadow-sm">
+        <div class="flex items-center space-x-3">
+          <div class="p-2.5 bg-emerald-600 text-white rounded-lg shadow-md shrink-0"><i class="fa-solid fa-cloud-arrow-down text-lg"></i></div>
+          <div>
+            <h4 class="text-sm font-bold text-slate-800">ดึงค่า NAV อัตโนมัติ (SEC Open API)</h4>
+            <p id="auto-nav-status" class="text-xs text-slate-500">ดึงราคากองทุนรวมไทยล่าสุดจากไฟล์ nav-latest.json (อัปเดตอัตโนมัติผ่าน GitHub Actions)</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <button type="button" id="btn-fetch-auto-nav" onclick="fetchAutoNavFromSec()" class="flex-1 sm:flex-initial px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-all shadow-md whitespace-nowrap">
+            <i class="fa-solid fa-rotate mr-1.5"></i> ดึง NAV ล่าสุด
+          </button>
+          <button type="button" onclick="copyWatchlistJsonForGithub()" title="คัดลอกรายชื่อรหัสกองทุนเพื่อนำไปวางใน nav-watchlist.json บน GitHub" class="flex-1 sm:flex-initial px-3 py-2.5 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300 text-xs font-bold rounded-lg transition-all whitespace-nowrap">
+            <i class="fa-regular fa-copy mr-1.5"></i> คัดลอก Watchlist
+          </button>
+        </div>
       </div>
 
       <div id="entry-carry-forward-warning" class="hidden bg-blue-50 border border-blue-200 text-blue-800 p-4 rounded-xl flex items-start space-x-3">

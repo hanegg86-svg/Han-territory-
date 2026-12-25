@@ -1,5 +1,5 @@
 // ================= SERVICE WORKER WITH AUTOMATIC CACHE CLEARING =================
-const CACHE_VERSION = 'v3.8.5';
+const CACHE_VERSION = 'v3.9.0';
 const CACHE_NAME = `prowealth-cache-${CACHE_VERSION}`;
 
 // รายการไฟล์ Core App ที่ต้องบันทึกลงแคชเพื่อใช้งานแบบ Offline
@@ -71,8 +71,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // ข้ามการแคชสำหรับ Gemini API และคำขอที่มี query reload
-  if (url.hostname.includes('googleapis.com') || url.searchParams.has('reload')) {
+  // ข้ามการแคชสำหรับ Gemini API, ไฟล์ nav-latest.json และคำขอที่มี query reload
+  if (url.hostname.includes('googleapis.com') || url.pathname.endsWith('/nav-latest.json') || url.searchParams.has('reload')) {
     return;
   }
 

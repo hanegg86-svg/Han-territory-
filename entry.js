@@ -426,3 +426,144 @@ function saveMonthlyData(ev) {
     btn.classList.replace('bg-emerald-500', 'bg-blue-600');
   }, 2000);
 }
+
+// ================= AUTO FETCH NAV (SEC OPEN API VIA GITHUB ACTIONS) =================
+function normalizeNavSymbol(str) {
+  return String(str || '').toUpperCase().replace(/[^A-Z0-9ก-๙]/g, '');
+}
+
+async function fetchAutoNavFromSec() {
+  const btn = document.getElementById('btn-fetch-auto-nav');
+  const statusEl = document.getElementById('auto-nav-status');
+  const originalHtml = btn ? btn.innerHTML : '';
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin mr-1.5"></i> กำลังดึง NAV...`;
+  }
+
+  try {
+    const res = await fetch(`./nav-latest.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) {
+      throw new Error(`ไม่พบไฟล์ nav-latest.json (HTTP ${res.status})`);
+    }
+    const data = await res.json();
+    const secFunds = data && data.funds && typeof data.funds === 'object' ? data.funds : {};
+    const secKeys = Object.keys(secFunds);
+
+    if (secKeys.length === 0) {
+      alert(
+        'ยังไม่มีข้อมูล NAV ในไฟล์ nav-latest.json ครับ\n\n' +
+        'วิธีตั้งค่าเริ่มต้น:\n' +
+        '1. กดปุ่ม "คัดลอก Watchlist" แล้วนำไปวางในไฟล์ nav-watchlist.json บน GitHub\n' +
+        '2. เพิ่ม GitHub Secrets: SEC_FACTSHEET_KEY และ SEC_DAILY_INFO_KEY\n' +
+        '3. รัน GitHub Action "Update Daily Mutual Fund NAV (SEC Open API)"'
+      );
+      return;
+    }
+
+    // สร้างดัชนีค้นหาทั้งแบบตรงตัวและแบบตัดขีด/วงเล็บ
+    const exactMap = new Map();
+    const normMap = new Map();
+    secKeys.forEach((key) => {
+      const entry = secFunds[key];
+      const upperKey = key.toUpperCase().trim();
+      exactMap.set(upperKey, entry);
+      normMap.set(normalizeNavSymbol(upperKey), entry);
+
+      if (entry.classAbbrName) {
+        const clsUpper = String(entry.classAbbrName).toUpperCase().trim();
+        if (!exactMap.has(clsUpper)) exactMap.set(clsUpper, entry);
+        const clsNorm = normalizeNavSymbol(clsUpper);
+        if (!normMap.has(clsNorm)) normMap.set(clsNorm, entry);
+      }
+    });
+
+    let updatedCount = 0;
+    let latestNavDate = '';
+
+    (db.funds || []).forEach((f) => {
+      const candidates = [f.symbol, f.name]
+        .map((s) => String(s || '').toUpperCase().trim())
+        .filter(Boolean);
+
+      let matched = null;
+      for (const c of candidates) {
+        if (exactMap.has(c)) {
+          matched = exactMap.get(c);
+          break;
+        }
+        const norm = normalizeNavSymbol(c);
+        if (norm && normMap.has(norm)) {
+          matched = normMap.get(norm);
+          break;
+        }
+      }
+
+      if (matched && Number(matched.nav) > 0) {
+        const navEl = document.getElementById(`entry-nav-${f.id}`);
+        if (navEl) {
+          navEl.value = Number(matched.nav).toFixed(4);
+          autoCalcMonthlyFund(f.id, 'nav');
+          updatedCount++;
+          if (matched.navDate && matched.navDate > latestNavDate) {
+            latestNavDate = matched.navDate;
+          }
+        }
+      }
+    });
+
+    if (statusEl && data.updatedAt) {
+      const updatedTime = new Date(data.updatedAt).toLocaleString('th-TH', {
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      });
+      statusEl.textContent = `อัปเดตล่าสุดจาก SEC: ${updatedTime}${latestNavDate ? ` (NAV ณ วันที่ ${latestNavDate})` : ''}`;
+    }
+
+    if (updatedCount > 0) {
+      showToast(`ดึงค่า NAV อัตโนมัติสำเร็จ ${updatedCount} กองทุน!`);
+    } else {
+      alert(
+        `โหลดข้อมูล SEC สำเร็จ (${secKeys.length} กองทุน) แต่ไม่พบรหัส Symbol ที่ตรงกับกองทุนในพอร์ต\n` +
+        `กรุณาตรวจสอบว่าใน nav-watchlist.json มีรหัสตรงกับ Symbol ในแท็บ "ตั้งค่า"`
+      );
+    }
+  } catch (err) {
+    console.error('Auto NAV fetch error:', err);
+    alert('เกิดข้อผิดพลาดในการดึงค่า NAV อัตโนมัติ: ' + err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = originalHtml;
+    }
+  }
+}
+
+function copyWatchlistJsonForGithub() {
+  const skipWords = new Set(['หุ้น', 'STOCK', 'CASH', 'เงินสด', 'ออมทรัพย์', 'ฝากประจำ', 'ประกัน', 'PVD']);
+  const symbols = Array.from(
+    new Set(
+      (db.funds || [])
+        .map((f) => String(f.symbol || '').trim().toUpperCase())
+        .filter((s) => s && !skipWords.has(s) && !s.includes('ประกัน') && !s.includes('เงินฝาก'))
+    )
+  ).sort();
+
+  const payload = {
+    description: 'รายชื่อรหัสกองทุนรวมไทยที่ต้องการให้ GitHub Actions ดึงค่า NAV อัตโนมัติจาก SEC Open API',
+    symbols
+  };
+  const jsonText = JSON.stringify(payload, null, 2);
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(jsonText).then(() => {
+      showToast(`คัดลอก Watchlist (${symbols.length} รหัส) แล้ว! นำไปวางใน nav-watchlist.json ได้เลย`);
+    }).catch(() => {
+      prompt('คัดลอก JSON ด้านล่างไปวางใน nav-watchlist.json บน GitHub:', jsonText);
+    });
+  } else {
+    prompt('คัดลอก JSON ด้านล่างไปวางใน nav-watchlist.json บน GitHub:', jsonText);
+  }
+}
+
