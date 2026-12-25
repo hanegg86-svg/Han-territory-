@@ -119,7 +119,7 @@ async function resolveProfilesForSymbols(symbols) {
 
   for (let page = 1; page <= MAX_PROFILE_PAGES; page++) {
     const params = { page_size: 100 };
-    if (cursor) params.cursor = cursor;
+    if (cursor) params.next_cursor = cursor;
 
     const payload = await fetchSecV2('/fund/general-info/profiles', params);
     const items = Array.isArray(payload?.items)
@@ -229,7 +229,7 @@ async function fetchNavHistoryForProject(projId, startDate, endDate) {
       nav_date_end: endDate,
       page_size: 100,
     };
-    if (cursor) params.cursor = cursor;
+    if (cursor) params.next_cursor = cursor;
 
     const payload = await fetchSecV2('/fund/daily-info/nav', params);
     const items = Array.isArray(payload?.items)
