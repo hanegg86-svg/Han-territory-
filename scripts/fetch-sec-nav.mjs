@@ -214,52 +214,119 @@ async function resolveProfilesForSymbols(symbols) {
   return { matchedMap, notFound };
 }
 
-/**
- * Fetch NAV rows for a single proj_id over the last LOOKBACK_DAYS days.
- */
-async function fetchNavHistoryForProject(projId, startDate, endDate) {
+function getBangkokWeekdays(maxDays = 14) {
+  const dates = [];
+  for (let i = 0; i <= maxDays; i++) {
+    const now = new Date();
+    const bkkMs = now.getTime() + 7 * 60 * 60 * 1000 - i * 24 * 60 * 60 * 1000;
+    const d = new Date(bkkMs);
+    const dow = d.getUTCDay();
+    if (dow === 0 || dow === 6) continue;
+    const yyyy = d.getUTCFullYear();
+    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(d.getUTCDate()).padStart(2, '0');
+    dates.push(`${yyyy}-${mm}-${dd}`);
+  }
+  return dates;
+}
+
+function parseNavItems(payload) {
+  const items = Array.isArray(payload?.items)
+    ? payload.items
+    : Array.isArray(payload)
+      ? payload
+      : [];
+  const rows = [];
+  for (const item of items) {
+    const val = Number(item?.last_val);
+    if (!Number.isFinite(val) || val <= 0) continue;
+    rows.push({
+      nav: val,
+      navDate: String(item.nav_date || '').slice(0, 10),
+      classAbbrName: String(item.fund_class_name || item.class_abbr_name || '').trim(),
+    });
+  }
+  return rows;
+}
+
+// Detected working mode for /v2/fund/daily-info/nav: 'nav_date' | 'start_end' | 'from_to' | 'bare'
+let detectedNavQueryMode = null;
+
+async function fetchNavRowsByMode(mode, projId, startDate, endDate, weekdays) {
+  if (mode === 'nav_date') {
+    for (const dateStr of weekdays) {
+      const payload = await fetchSecV2('/fund/daily-info/nav', {
+        proj_id: projId,
+        nav_date: dateStr,
+        page_size: 100,
+      });
+      const rows = parseNavItems(payload);
+      if (rows.length > 0) return rows;
+      await sleep(REQUEST_DELAY_MS);
+    }
+    return [];
+  }
+
+  const baseParams = { proj_id: projId, page_size: 100 };
+  if (mode === 'start_end') {
+    baseParams.start_date = startDate;
+    baseParams.end_date = endDate;
+  } else if (mode === 'from_to') {
+    baseParams.nav_date_from = startDate;
+    baseParams.nav_date_to = endDate;
+  }
+
   const rows = [];
   const seenCursors = new Set();
   let cursor = null;
 
-  for (let page = 1; page <= 10; page++) {
-    const params = {
-      proj_id: projId,
-      nav_date_start: startDate,
-      nav_date_end: endDate,
-      page_size: 100,
-    };
+  for (let page = 1; page <= 5; page++) {
+    const params = { ...baseParams };
     if (cursor) params.next_cursor = cursor;
 
     const payload = await fetchSecV2('/fund/daily-info/nav', params);
-    const items = Array.isArray(payload?.items)
-      ? payload.items
-      : Array.isArray(payload)
-        ? payload
-        : [];
-
-    for (const item of items) {
-      const val = Number(item?.last_val);
-      if (!Number.isFinite(val) || val <= 0) continue;
-      rows.push({
-        nav: val,
-        navDate: String(item.nav_date || '').slice(0, 10),
-        classAbbrName: String(item.fund_class_name || item.class_abbr_name || '').trim(),
-      });
-    }
+    const pageRows = parseNavItems(payload);
+    rows.push(...pageRows);
 
     const nextCursor = payload?.next_cursor || null;
-    if (!nextCursor || seenCursors.has(nextCursor) || items.length === 0) {
+    if (!nextCursor || seenCursors.has(nextCursor) || pageRows.length === 0) {
       break;
     }
     seenCursors.add(nextCursor);
     cursor = nextCursor;
     await sleep(REQUEST_DELAY_MS);
   }
-
-  // Sort newest navDate first
-  rows.sort((a, b) => b.navDate.localeCompare(a.navDate));
   return rows;
+}
+
+/**
+ * Fetch NAV rows for a single proj_id over recent business days, auto-detecting
+ * the exact query parameter format accepted by SEC API v2.
+ */
+async function fetchNavHistoryForProject(projId, startDate, endDate) {
+  const weekdays = getBangkokWeekdays(LOOKBACK_DAYS);
+  const modesToTry = detectedNavQueryMode
+    ? [detectedNavQueryMode]
+    : ['nav_date', 'start_end', 'from_to', 'bare'];
+
+  for (const mode of modesToTry) {
+    try {
+      const rows = await fetchNavRowsByMode(mode, projId, startDate, endDate, weekdays);
+      if (!detectedNavQueryMode) {
+        detectedNavQueryMode = mode;
+        console.log(`  [INFO] Detected working SEC v2 NAV query mode: "${mode}"`);
+      }
+      rows.sort((a, b) => b.navDate.localeCompare(a.navDate));
+      return rows;
+    } catch (err) {
+      if (String(err.message).includes('HTTP 400') && !detectedNavQueryMode) {
+        console.log(`  [INFO] Query mode "${mode}" rejected with 400, trying next mode...`);
+        continue;
+      }
+      throw err;
+    }
+  }
+  return [];
 }
 
 function pickLatestNavRow(symbol, projAbbrName, rows) {
