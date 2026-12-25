@@ -456,7 +456,7 @@ async function fetchAutoNavFromSec() {
         'ยังไม่มีข้อมูล NAV ในไฟล์ nav-latest.json ครับ\n\n' +
         'วิธีตั้งค่าเริ่มต้น:\n' +
         '1. กดปุ่ม "คัดลอก Watchlist" แล้วนำไปวางในไฟล์ nav-watchlist.json บน GitHub\n' +
-        '2. เพิ่ม GitHub Secrets: SEC_FACTSHEET_KEY และ SEC_DAILY_INFO_KEY\n' +
+        '2. เพิ่ม GitHub Secret: SEC_API_KEY (Primary key จากหน้า Profile ของ SEC Open Data)\n' +
         '3. รัน GitHub Action "Update Daily Mutual Fund NAV (SEC Open API)"'
       );
       return;

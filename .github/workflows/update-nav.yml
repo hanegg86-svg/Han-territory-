@@ -21,10 +21,9 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Fetch latest NAV from SEC Open API
+      - name: Fetch latest NAV from SEC Open API v2
         env:
-          SEC_FACTSHEET_KEY: ${{ secrets.SEC_FACTSHEET_KEY }}
-          SEC_DAILY_INFO_KEY: ${{ secrets.SEC_DAILY_INFO_KEY }}
+          SEC_API_KEY: ${{ secrets.SEC_API_KEY }}
         run: node scripts/fetch-sec-nav.mjs
 
       - name: Commit and push updated nav-latest.json

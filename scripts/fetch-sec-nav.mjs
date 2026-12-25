@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 /**
- * Fetch latest Thai Mutual Fund NAVs from SEC Thailand Open API
+ * Fetch latest Thai Mutual Fund NAVs from SEC Thailand Open API v2
  * and write them to nav-latest.json for Pro Wealth Tracker PWA.
  *
- * Required environment variables (GitHub Secrets):
- *   - SEC_FACTSHEET_KEY   (Subscription key for Fund Factsheet API)
- *   - SEC_DAILY_INFO_KEY  (Subscription key for Fund Daily Info API)
+ * Required environment variable (GitHub Secret):
+ *   - SEC_API_KEY  (Primary key from https://secopendata.sec.or.th/profile)
  */
 
 import fs from 'node:fs/promises';
@@ -19,11 +18,17 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const WATCHLIST_PATH = path.join(ROOT_DIR, 'nav-watchlist.json');
 const OUTPUT_PATH = path.join(ROOT_DIR, 'nav-latest.json');
 
-const SEC_FACTSHEET_KEY = (process.env.SEC_FACTSHEET_KEY || '').trim();
-const SEC_DAILY_INFO_KEY = (process.env.SEC_DAILY_INFO_KEY || '').trim();
+const SEC_API_KEY = (
+  process.env.SEC_API_KEY ||
+  process.env.SEC_DAILY_INFO_KEY ||
+  process.env.SEC_FACTSHEET_KEY ||
+  ''
+).trim();
 
-const MAX_LOOKBACK_DAYS = 10;
+const API_BASE = 'https://api.sec.or.th/v2';
+const LOOKBACK_DAYS = 14;
 const REQUEST_DELAY_MS = 180;
+const MAX_PROFILE_PAGES = 300;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -35,23 +40,29 @@ function normalizeCode(str) {
 
 function getBangkokDateString(daysAgo = 0) {
   const now = new Date();
-  // Shift to UTC+7 (Asia/Bangkok)
   const bkkMs = now.getTime() + 7 * 60 * 60 * 1000 - daysAgo * 24 * 60 * 60 * 1000;
   const d = new Date(bkkMs);
   const yyyy = d.getUTCFullYear();
   const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
   const dd = String(d.getUTCDate()).padStart(2, '0');
-  return { dateStr: `${yyyy}-${mm}-${dd}`, dayOfWeek: d.getUTCDay() };
+  return `${yyyy}-${mm}-${dd}`;
 }
 
-async function fetchSecJson(url, apiKey, options = {}, retries = 3) {
+async function fetchSecV2(endpointPath, params = {}, retries = 3) {
+  const url = new URL(`${API_BASE}${endpointPath}`);
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') {
+      url.searchParams.set(k, String(v));
+    }
+  }
+
   for (let attempt = 1; attempt <= retries; attempt++) {
-    const res = await fetch(url, {
-      ...options,
+    const res = await fetch(url.toString(), {
+      method: 'GET',
       headers: {
-        'Ocp-Apim-Subscription-Key': apiKey,
+        'Content-Type': 'application/json',
         'Cache-Control': 'no-cache',
-        ...(options.headers || {}),
+        'Ocp-Apim-Subscription-Key': SEC_API_KEY,
       },
     });
 
@@ -61,14 +72,14 @@ async function fetchSecJson(url, apiKey, options = {}, retries = 3) {
 
     if (res.status === 429 || res.status >= 500) {
       const waitMs = attempt * 1500;
-      console.warn(`[WARN] HTTP ${res.status} for ${url} (attempt ${attempt}/${retries}), retrying in ${waitMs}ms...`);
+      console.warn(`[WARN] HTTP ${res.status} for ${url.pathname} (attempt ${attempt}/${retries}), retrying in ${waitMs}ms...`);
       await sleep(waitMs);
       continue;
     }
 
     if (!res.ok) {
       const body = await res.text().catch(() => '');
-      throw new Error(`SEC API HTTP ${res.status} for ${url}: ${body.slice(0, 200)}`);
+      throw new Error(`SEC API v2 HTTP ${res.status} for ${url.pathname}: ${body.slice(0, 250)}`);
     }
 
     const text = await res.text();
@@ -78,184 +89,215 @@ async function fetchSecJson(url, apiKey, options = {}, retries = 3) {
   return null;
 }
 
-async function loadAllSecFunds() {
-  console.log('Fetching AMC list from SEC Fund Factsheet API...');
-  const amcs = await fetchSecJson('https://api.sec.or.th/FundFactsheet/fund/amc', SEC_FACTSHEET_KEY);
-  if (!Array.isArray(amcs)) {
-    throw new Error('Unexpected response from SEC AMC endpoint');
-  }
+function extractCodesFromProfile(item) {
+  const rawCodes = [
+    item.fund_class_name,
+    item.class_abbr_name,
+    item.proj_abbr_name,
+    item.fund_abbr_name,
+    item.abbr_name,
+  ]
+    .map((v) => String(v || '').trim())
+    .filter((v) => v && v !== '-');
+  return Array.from(new Set(rawCodes));
+}
 
-  console.log(`Found ${amcs.length} AMCs. Fetching fund catalog...`);
-  const allFunds = [];
+function isProfileActive(item) {
+  const status = String(item.fund_status || '').trim().toUpperCase();
+  return status === 'REGISTERED' || status === 'IPO' || status === 'RG' || status === '';
+}
 
-  for (const amc of amcs) {
-    if (!amc?.unique_id) continue;
-    try {
-      const funds = await fetchSecJson(
-        `https://api.sec.or.th/FundFactsheet/fund/amc/${encodeURIComponent(amc.unique_id)}`,
-        SEC_FACTSHEET_KEY
-      );
-      if (Array.isArray(funds)) {
-        for (const f of funds) {
-          if (f?.proj_id && f?.proj_abbr_name) {
-            allFunds.push({
-              proj_id: String(f.proj_id).trim(),
-              proj_abbr_name: String(f.proj_abbr_name).trim(),
-              proj_name_th: f.proj_name_th || '',
-              proj_name_en: f.proj_name_en || '',
-              fund_status: f.fund_status || '',
-              unique_id: amc.unique_id,
-            });
-          }
-        }
-      }
-    } catch (err) {
-      console.warn(`[WARN] Failed to load funds for AMC ${amc.unique_id}: ${err.message}`);
+/**
+ * Scan /v2/fund/general-info/profiles with cursor pagination until all watchlist
+ * symbols are matched (or all pages are exhausted).
+ */
+async function resolveProfilesForSymbols(symbols) {
+  console.log('Scanning SEC Open API v2 fund profiles (/v2/fund/general-info/profiles)...');
+  const allProfiles = [];
+  const seenCursors = new Set();
+  let cursor = null;
+
+  for (let page = 1; page <= MAX_PROFILE_PAGES; page++) {
+    const params = { page_size: 100 };
+    if (cursor) params.cursor = cursor;
+
+    const payload = await fetchSecV2('/fund/general-info/profiles', params);
+    const items = Array.isArray(payload?.items)
+      ? payload.items
+      : Array.isArray(payload)
+        ? payload
+        : [];
+
+    if (page === 1 && items.length > 0) {
+      console.log(`Sample profile fields: ${Object.keys(items[0]).join(', ')}`);
+    }
+
+    for (const item of items) {
+      if (!item?.proj_id) continue;
+      allProfiles.push({
+        proj_id: String(item.proj_id).trim(),
+        proj_abbr_name: String(item.proj_abbr_name || item.fund_class_name || '').trim(),
+        fund_class_name: String(item.fund_class_name || item.class_abbr_name || '').trim(),
+        fund_status: String(item.fund_status || '').trim(),
+        codes: extractCodesFromProfile(item),
+      });
+    }
+
+    const nextCursor = payload?.next_cursor || null;
+    if (!nextCursor || seenCursors.has(nextCursor) || items.length === 0) {
+      break;
+    }
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+
+    if (page % 20 === 0) {
+      console.log(`  ...scanned ${page} pages (${allProfiles.length} fund profiles)`);
     }
     await sleep(REQUEST_DELAY_MS);
   }
 
-  console.log(`Loaded ${allFunds.length} total funds from SEC.`);
-  return allFunds;
-}
+  console.log(`Loaded ${allProfiles.length} total fund profiles from SEC v2.`);
 
-function findMatchingFund(symbol, allFunds) {
-  const upper = symbol.trim().toUpperCase();
-  const norm = normalizeCode(upper);
+  const matchedMap = new Map();
+  const notFound = [];
 
-  // Prefer active funds ('RG') first, then fallback to all statuses
-  const activeFunds = allFunds.filter((f) => f.fund_status === 'RG');
-  const pools = [activeFunds, allFunds];
+  const activeProfiles = allProfiles.filter(isProfileActive);
+  const pools = [activeProfiles, allProfiles];
 
-  for (const pool of pools) {
-    // 1. Exact proj_abbr_name match
-    const exact = pool.find((f) => f.proj_abbr_name.toUpperCase() === upper);
-    if (exact) return exact;
+  for (const sym of symbols) {
+    const upper = sym.toUpperCase();
+    const norm = normalizeCode(upper);
+    let found = null;
 
-    // 2. Normalized exact match
-    const normExact = pool.find((f) => normalizeCode(f.proj_abbr_name) === norm);
-    if (normExact) return normExact;
+    for (const pool of pools) {
+      // 1. Exact match on any code (fund_class_name / proj_abbr_name)
+      found = pool.find((p) => p.codes.some((c) => c.toUpperCase() === upper));
+      if (found) break;
 
-    // 3. Share-class prefix match (e.g. "K-USXNDQ-A(A)" -> proj_abbr_name "K-USXNDQ")
-    const prefixCandidates = pool.filter((f) => {
-      const abbr = f.proj_abbr_name.toUpperCase();
-      if (abbr.length < 3) return false;
-      return (
-        upper.startsWith(`${abbr}-`) ||
-        upper.startsWith(`${abbr}(`) ||
-        upper.startsWith(`${abbr} `) ||
-        (norm.length > normalizeCode(abbr).length && norm.startsWith(normalizeCode(abbr)))
+      // 2. Normalized exact match (ignoring hyphens/spaces/parentheses)
+      found = pool.find((p) => p.codes.some((c) => normalizeCode(c) === norm));
+      if (found) break;
+
+      // 3. Share-class prefix match (e.g. "K-USXNDQ-A(A)" -> proj_abbr_name "K-USXNDQ")
+      const prefixCandidates = pool.filter((p) =>
+        p.codes.some((c) => {
+          const cUpper = c.toUpperCase();
+          if (cUpper.length < 3) return false;
+          const cNorm = normalizeCode(cUpper);
+          return (
+            upper.startsWith(`${cUpper}-`) ||
+            upper.startsWith(`${cUpper}(`) ||
+            upper.startsWith(`${cUpper} `) ||
+            (norm.length > cNorm.length && norm.startsWith(cNorm))
+          );
+        })
       );
-    });
-    if (prefixCandidates.length > 0) {
-      prefixCandidates.sort((a, b) => b.proj_abbr_name.length - a.proj_abbr_name.length);
-      return prefixCandidates[0];
-    }
-  }
-
-  return null;
-}
-
-function normalizeDailyNavRows(payload, fallbackAbbr) {
-  if (!payload) return [];
-  const items = Array.isArray(payload) ? payload : [payload];
-  const rows = [];
-
-  for (const item of items) {
-    if (!item || typeof item !== 'object') continue;
-    const navDate = item.nav_date || null;
-
-    if (Array.isArray(item.amc_info) && item.amc_info.length > 0) {
-      for (const cls of item.amc_info) {
-        const val = Number(cls.last_val ?? item.last_val);
-        if (Number.isFinite(val) && val > 0) {
-          const classAbbr =
-            cls.class_abbr_name && cls.class_abbr_name !== '-'
-              ? String(cls.class_abbr_name).trim()
-              : fallbackAbbr;
-          rows.push({
-            nav: val,
-            navDate: cls.nav_date || navDate,
-            classAbbrName: classAbbr,
-          });
-        }
+      if (prefixCandidates.length > 0) {
+        prefixCandidates.sort((a, b) => {
+          const maxA = Math.max(...a.codes.map((c) => c.length));
+          const maxB = Math.max(...b.codes.map((c) => c.length));
+          return maxB - maxA;
+        });
+        found = prefixCandidates[0];
+        break;
       }
     }
 
-    const topVal = Number(item.last_val);
-    if (Number.isFinite(topVal) && topVal > 0) {
-      const classAbbr =
-        item.class_abbr_name && item.class_abbr_name !== '-'
-          ? String(item.class_abbr_name).trim()
-          : fallbackAbbr;
-      rows.push({
-        nav: topVal,
-        navDate,
-        classAbbrName: classAbbr,
-      });
+    if (found) {
+      matchedMap.set(sym, found);
+    } else {
+      console.warn(`[NOT FOUND] Could not match symbol "${sym}" in SEC v2 profiles.`);
+      notFound.push(sym);
     }
   }
 
+  return { matchedMap, notFound };
+}
+
+/**
+ * Fetch NAV rows for a single proj_id over the last LOOKBACK_DAYS days.
+ */
+async function fetchNavHistoryForProject(projId, startDate, endDate) {
+  const rows = [];
+  const seenCursors = new Set();
+  let cursor = null;
+
+  for (let page = 1; page <= 10; page++) {
+    const params = {
+      proj_id: projId,
+      nav_date_start: startDate,
+      nav_date_end: endDate,
+      page_size: 100,
+    };
+    if (cursor) params.cursor = cursor;
+
+    const payload = await fetchSecV2('/fund/daily-info/nav', params);
+    const items = Array.isArray(payload?.items)
+      ? payload.items
+      : Array.isArray(payload)
+        ? payload
+        : [];
+
+    for (const item of items) {
+      const val = Number(item?.last_val);
+      if (!Number.isFinite(val) || val <= 0) continue;
+      rows.push({
+        nav: val,
+        navDate: String(item.nav_date || '').slice(0, 10),
+        classAbbrName: String(item.fund_class_name || item.class_abbr_name || '').trim(),
+      });
+    }
+
+    const nextCursor = payload?.next_cursor || null;
+    if (!nextCursor || seenCursors.has(nextCursor) || items.length === 0) {
+      break;
+    }
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+    await sleep(REQUEST_DELAY_MS);
+  }
+
+  // Sort newest navDate first
+  rows.sort((a, b) => b.navDate.localeCompare(a.navDate));
   return rows;
 }
 
-function pickBestNavRow(symbol, projAbbrName, rows) {
+function pickLatestNavRow(symbol, projAbbrName, rows) {
   if (!rows || rows.length === 0) return null;
   const upper = symbol.trim().toUpperCase();
   const norm = normalizeCode(upper);
 
-  // 1. Exact class_abbr_name match
+  // 1. Exact fund_class_name match (already sorted newest date first)
   const exact = rows.find((r) => r.classAbbrName.toUpperCase() === upper);
   if (exact) return exact;
 
-  // 2. Normalized class_abbr_name match
+  // 2. Normalized exact match
   const normExact = rows.find((r) => normalizeCode(r.classAbbrName) === norm);
   if (normExact) return normExact;
 
-  // 3. Partial suffix/class match (e.g. symbol "K-USXNDQ-A(A)" vs class "A(A)")
+  // 3. Suffix match (e.g. symbol "HIDIV-AR" vs class "AR")
   const suffix = upper.startsWith(projAbbrName.toUpperCase())
     ? upper.slice(projAbbrName.length).replace(/^[-_\s]+/, '')
     : '';
   if (suffix) {
+    const suffixNorm = normalizeCode(suffix);
     const suffixMatch = rows.find((r) => {
       const clsUpper = r.classAbbrName.toUpperCase();
-      return clsUpper === suffix || clsUpper.endsWith(suffix) || normalizeCode(clsUpper) === normalizeCode(suffix);
+      return clsUpper === suffix || clsUpper.endsWith(suffix) || normalizeCode(clsUpper) === suffixNorm;
     });
     if (suffixMatch) return suffixMatch;
   }
 
-  // 4. Default to first valid row
+  // 4. Fallback to newest valid row
   return rows[0];
 }
 
-async function fetchLatestNavForProject(projId, projAbbrName) {
-  for (let daysAgo = 0; daysAgo <= MAX_LOOKBACK_DAYS; daysAgo++) {
-    const { dateStr, dayOfWeek } = getBangkokDateString(daysAgo);
-    // Skip weekends (0 = Sun, 6 = Sat)
-    if (dayOfWeek === 0 || dayOfWeek === 6) continue;
-
-    try {
-      const payload = await fetchSecJson(
-        `https://api.sec.or.th/FundDailyInfo/${encodeURIComponent(projId)}/dailynav/${dateStr}`,
-        SEC_DAILY_INFO_KEY
-      );
-      const rows = normalizeDailyNavRows(payload, projAbbrName);
-      if (rows.length > 0) {
-        return { dateStr, rows };
-      }
-    } catch (err) {
-      console.warn(`[WARN] Failed daily NAV for ${projId} on ${dateStr}: ${err.message}`);
-    }
-    await sleep(REQUEST_DELAY_MS);
-  }
-  return null;
-}
-
 async function main() {
-  if (!SEC_FACTSHEET_KEY || !SEC_DAILY_INFO_KEY) {
+  if (!SEC_API_KEY) {
     console.error(
-      'Missing required environment variables: SEC_FACTSHEET_KEY and SEC_DAILY_INFO_KEY.\n' +
-      'Please add them in GitHub Repository -> Settings -> Secrets and variables -> Actions.'
+      'Missing required environment variable: SEC_API_KEY.\n' +
+      'Please copy your Primary key from https://secopendata.sec.or.th/profile\n' +
+      'and add it in GitHub Repository -> Settings -> Secrets and variables -> Actions -> SEC_API_KEY.'
     );
     process.exit(1);
   }
@@ -271,62 +313,52 @@ async function main() {
   );
 
   if (symbols.length === 0) {
-    console.log('nav-watchlist.json has no symbols yet. Skipping SEC API fetch.');
+    console.log('nav-watchlist.json has no symbols yet. Skipping SEC API v2 fetch.');
     return;
   }
 
   console.log(`Target watchlist (${symbols.length} symbols): ${symbols.join(', ')}`);
 
-  const allFunds = await loadAllSecFunds();
+  const { matchedMap, notFound } = await resolveProfilesForSymbols(symbols);
 
-  // Map symbols -> SEC proj_id
-  const symbolMatches = new Map();
-  const projCache = new Map();
-  const notFound = [];
+  const endDate = getBangkokDateString(0);
+  const startDate = getBangkokDateString(LOOKBACK_DAYS);
+  console.log(`Fetching daily NAVs from ${startDate} to ${endDate}...`);
 
-  for (const sym of symbols) {
-    const matched = findMatchingFund(sym, allFunds);
-    if (!matched) {
-      console.warn(`[NOT FOUND] Could not match symbol "${sym}" in SEC Fund Factsheet.`);
-      notFound.push(sym);
-      continue;
-    }
-    symbolMatches.set(sym, matched);
-  }
-
+  const projNavCache = new Map();
   const fundsOutput = {};
 
-  for (const [sym, fund] of symbolMatches.entries()) {
-    if (!projCache.has(fund.proj_id)) {
-      console.log(`Fetching latest NAV for ${sym} -> ${fund.proj_id} (${fund.proj_abbr_name})...`);
-      const navResult = await fetchLatestNavForProject(fund.proj_id, fund.proj_abbr_name);
-      projCache.set(fund.proj_id, navResult);
+  for (const [sym, profile] of matchedMap.entries()) {
+    if (!projNavCache.has(profile.proj_id)) {
+      console.log(`Fetching NAV for ${sym} -> ${profile.proj_id} (${profile.proj_abbr_name || profile.fund_class_name})...`);
+      try {
+        const rows = await fetchNavHistoryForProject(profile.proj_id, startDate, endDate);
+        projNavCache.set(profile.proj_id, rows);
+      } catch (err) {
+        console.warn(`[WARN] Failed NAV fetch for ${sym} (${profile.proj_id}): ${err.message}`);
+        projNavCache.set(profile.proj_id, []);
+      }
+      await sleep(REQUEST_DELAY_MS);
     }
 
-    const navResult = projCache.get(fund.proj_id);
-    if (!navResult) {
-      console.warn(`[NO NAV] No NAV found in last ${MAX_LOOKBACK_DAYS} days for ${sym} (${fund.proj_id}).`);
-      notFound.push(sym);
-      continue;
-    }
-
-    const bestRow = pickBestNavRow(sym, fund.proj_abbr_name, navResult.rows);
-    if (!bestRow) {
+    const rows = projNavCache.get(profile.proj_id) || [];
+    const best = pickLatestNavRow(sym, profile.proj_abbr_name, rows);
+    if (!best) {
+      console.warn(`[NO NAV] No NAV found between ${startDate} and ${endDate} for ${sym} (${profile.proj_id}).`);
       notFound.push(sym);
       continue;
     }
 
     fundsOutput[sym] = {
-      nav: Number(bestRow.nav.toFixed(4)),
-      navDate: bestRow.navDate || navResult.dateStr,
-      projId: fund.proj_id,
-      projAbbrName: fund.proj_abbr_name,
-      classAbbrName: bestRow.classAbbrName,
+      nav: Number(best.nav.toFixed(4)),
+      navDate: best.navDate,
+      projId: profile.proj_id,
+      projAbbrName: profile.proj_abbr_name || best.classAbbrName,
+      classAbbrName: best.classAbbrName || profile.fund_class_name || sym,
     };
     console.log(`  ✓ ${sym}: NAV = ${fundsOutput[sym].nav} (as of ${fundsOutput[sym].navDate})`);
   }
 
-  // Sort output keys alphabetically for clean git diffs
   const sortedFunds = Object.fromEntries(
     Object.keys(fundsOutput)
       .sort()
@@ -335,7 +367,7 @@ async function main() {
 
   const output = {
     updatedAt: new Date().toISOString(),
-    source: 'SEC Thailand Open API',
+    source: 'SEC Thailand Open API v2',
     funds: sortedFunds,
     notFound: Array.from(new Set(notFound)).sort(),
   };
