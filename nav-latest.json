@@ -1,52 +1,52 @@
 {
-  "updatedAt": "2026-12-25T23:53:40.325Z",
+  "updatedAt": "2026-12-25T23:58:43.390Z",
   "source": "SEC Thailand Open API v2",
   "funds": {
     "1AM-DAILY-RA": {
-      "nav": 12.2764,
-      "navDate": "2019-11-12",
+      "nav": 13.1094,
+      "navDate": "2026-12-24",
       "projId": "M0746_2550",
       "projAbbrName": "1AM-DAILY",
       "classAbbrName": "1AM-DAILY-RA"
     },
     "1AM-DAILY-SSF": {
-      "nav": 12.2764,
-      "navDate": "2019-11-12",
+      "nav": 13.1073,
+      "navDate": "2026-12-24",
       "projId": "M0746_2550",
       "projAbbrName": "1AM-DAILY",
-      "classAbbrName": "1AM-DAILY-RA"
+      "classAbbrName": "1AM-DAILY-SSF"
     },
     "B-SI-THAIESG": {
-      "nav": 10.9781,
-      "navDate": "2026-12-22",
+      "nav": 10.9602,
+      "navDate": "2026-12-24",
       "projId": "M0092_2567",
       "projAbbrName": "B-SI-THAIESG",
       "classAbbrName": "main"
     },
     "BERMF": {
-      "nav": 75.8807,
-      "navDate": "2015-12-09",
+      "nav": 75.3958,
+      "navDate": "2026-12-24",
       "projId": "M0067_2545",
       "projAbbrName": "BERMF",
       "classAbbrName": "main"
     },
     "BGOLDRMF": {
-      "nav": 17.0391,
-      "navDate": "2024-03-29",
+      "nav": 24.9931,
+      "navDate": "2026-12-24",
       "projId": "M0116_2553",
       "projAbbrName": "BGOLDRMF",
       "classAbbrName": "main"
     },
     "ES-CASH": {
-      "nav": 13.2146,
-      "navDate": "2018-03-05",
+      "nav": 14.5659,
+      "navDate": "2026-12-24",
       "projId": "M0672_2548",
       "projAbbrName": "ES-CASH",
       "classAbbrName": "main"
     },
     "ES-GLOBALFI": {
-      "nav": 17.2478,
-      "navDate": "2021-01-14",
+      "nav": 15.6489,
+      "navDate": "2026-12-22",
       "projId": "M0770_2550",
       "projAbbrName": "ES-GLOBALFI",
       "classAbbrName": "main"
@@ -59,43 +59,43 @@
       "classAbbrName": "K-BL30-ThaiESG"
     },
     "K-CASH-A": {
-      "nav": 14.028,
-      "navDate": "2026-12-18",
+      "nav": 14.0284,
+      "navDate": "2026-12-24",
       "projId": "M0705_2548",
       "projAbbrName": "K-CASH",
       "classAbbrName": "K-CASH-A"
     },
     "K-ESGSI-THAIESG": {
-      "nav": 10.9332,
-      "navDate": "2026-12-23",
+      "nav": 10.9247,
+      "navDate": "2026-12-24",
       "projId": "M0095_2567",
       "projAbbrName": "K-ESGSI",
       "classAbbrName": "K-ESGSI-ThaiESG"
     },
     "K-FIXEDPLUS-A": {
-      "nav": 11.6593,
-      "navDate": "2026-12-01",
+      "nav": 11.6513,
+      "navDate": "2026-12-24",
       "projId": "M0054_2560",
       "projAbbrName": "K-FIXEDPLUS",
       "classAbbrName": "K-FIXEDPLUS-A"
     },
     "K-SF-SSF": {
-      "nav": 12.0046,
-      "navDate": "2026-09-01",
+      "nav": 12.0207,
+      "navDate": "2026-12-24",
       "projId": "M0377_2556",
       "projAbbrName": "K-SF",
-      "classAbbrName": "K-SF-A"
+      "classAbbrName": "K-SF-SSF"
     },
     "K-TNZ-THAIESG": {
-      "nav": 12.3078,
-      "navDate": "2026-12-23",
+      "nav": 12.3869,
+      "navDate": "2026-12-24",
       "projId": "M0799_2566",
       "projAbbrName": "K-TNZ",
       "classAbbrName": "K-TNZ-ThaiESG"
     },
     "K-VIETNAM-SSF": {
-      "nav": 11.0361,
-      "navDate": "2026-12-21",
+      "nav": 10.6589,
+      "navDate": "2026-12-24",
       "projId": "M0511_2565",
       "projAbbrName": "K-VIETNAM-SSF",
       "classAbbrName": "main"
@@ -108,22 +108,22 @@
       "classAbbrName": "main"
     },
     "ONE-ALLCHINA-ASSF": {
-      "nav": 6.7974,
-      "navDate": "2026-12-18",
+      "nav": 6.8338,
+      "navDate": "2026-12-23",
       "projId": "M0240_2561",
       "projAbbrName": "ONE-ALLCHINA",
       "classAbbrName": "ONE-ALLCHINA-ASSF"
     },
     "ONE-UGG-ASSF": {
-      "nav": 25.9985,
-      "navDate": "2026-12-17",
+      "nav": 26.9322,
+      "navDate": "2026-12-23",
       "projId": "M0717_2558",
       "projAbbrName": "ONE-UGG",
       "classAbbrName": "ONE-UGG-ASSF"
     },
     "SCBKEQTG": {
-      "nav": 18.687,
-      "navDate": "2026-12-14",
+      "nav": 19.0724,
+      "navDate": "2026-12-23",
       "projId": "M0559_2557",
       "projAbbrName": "SCBKEQTGFUND",
       "classAbbrName": "SCBKEQTG"
