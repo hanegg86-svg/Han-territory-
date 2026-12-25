@@ -1,40 +1,155 @@
 {
-  "updatedAt": "2026-12-25T23:45:31.069Z",
+  "updatedAt": "2026-12-25T23:50:38.450Z",
   "source": "SEC Thailand Open API v2",
-  "funds": {},
+  "funds": {
+    "1AM-DAILY-RA": {
+      "nav": 12.2764,
+      "navDate": "2019-11-12",
+      "projId": "M0746_2550",
+      "projAbbrName": "1AM-DAILY",
+      "classAbbrName": "1AM-DAILY-RA"
+    },
+    "1AM-DAILY-SSF": {
+      "nav": 12.2764,
+      "navDate": "2019-11-12",
+      "projId": "M0746_2550",
+      "projAbbrName": "1AM-DAILY",
+      "classAbbrName": "1AM-DAILY-RA"
+    },
+    "B-SI-THAIESG": {
+      "nav": 10.9781,
+      "navDate": "2026-12-22",
+      "projId": "M0092_2567",
+      "projAbbrName": "B-SI-THAIESG",
+      "classAbbrName": "main"
+    },
+    "BERMF": {
+      "nav": 75.8807,
+      "navDate": "2015-12-09",
+      "projId": "M0067_2545",
+      "projAbbrName": "BERMF",
+      "classAbbrName": "main"
+    },
+    "BGOLDRMF": {
+      "nav": 17.0391,
+      "navDate": "2024-03-29",
+      "projId": "M0116_2553",
+      "projAbbrName": "BGOLDRMF",
+      "classAbbrName": "main"
+    },
+    "ES-CASH": {
+      "nav": 13.2146,
+      "navDate": "2018-03-05",
+      "projId": "M0672_2548",
+      "projAbbrName": "ES-CASH",
+      "classAbbrName": "main"
+    },
+    "ES-GLOBALFI": {
+      "nav": 17.2478,
+      "navDate": "2021-01-14",
+      "projId": "M0770_2550",
+      "projAbbrName": "ES-GLOBALFI",
+      "classAbbrName": "main"
+    },
+    "K-BL30-THAIESG": {
+      "nav": 11.3793,
+      "navDate": "2026-12-24",
+      "projId": "M0776_2567",
+      "projAbbrName": "K-BL30",
+      "classAbbrName": "K-BL30-ThaiESG"
+    },
+    "K-CASH-A": {
+      "nav": 14.028,
+      "navDate": "2026-12-18",
+      "projId": "M0705_2548",
+      "projAbbrName": "K-CASH",
+      "classAbbrName": "K-CASH-A"
+    },
+    "K-ESGSI-THAIESG": {
+      "nav": 10.9332,
+      "navDate": "2026-12-23",
+      "projId": "M0095_2567",
+      "projAbbrName": "K-ESGSI",
+      "classAbbrName": "K-ESGSI-ThaiESG"
+    },
+    "K-FIXEDPLUS-A": {
+      "nav": 11.6593,
+      "navDate": "2026-12-01",
+      "projId": "M0054_2560",
+      "projAbbrName": "K-FIXEDPLUS",
+      "classAbbrName": "K-FIXEDPLUS-A"
+    },
+    "K-SF-SSF": {
+      "nav": 12.0046,
+      "navDate": "2026-09-01",
+      "projId": "M0377_2556",
+      "projAbbrName": "K-SF",
+      "classAbbrName": "K-SF-A"
+    },
+    "K-TNZ-THAIESG": {
+      "nav": 12.3078,
+      "navDate": "2026-12-23",
+      "projId": "M0799_2566",
+      "projAbbrName": "K-TNZ",
+      "classAbbrName": "K-TNZ-ThaiESG"
+    },
+    "K-VIETNAM-SSF": {
+      "nav": 11.0361,
+      "navDate": "2026-12-21",
+      "projId": "M0511_2565",
+      "projAbbrName": "K-VIETNAM-SSF",
+      "classAbbrName": "main"
+    },
+    "K-WORLDXRMF": {
+      "nav": 12.4866,
+      "navDate": "2026-12-23",
+      "projId": "M0065_2568",
+      "projAbbrName": "K-WORLDXRMF",
+      "classAbbrName": "main"
+    },
+    "ONE-ALLCHINA-ASSF": {
+      "nav": 6.7974,
+      "navDate": "2026-12-18",
+      "projId": "M0240_2561",
+      "projAbbrName": "ONE-ALLCHINA",
+      "classAbbrName": "ONE-ALLCHINA-ASSF"
+    },
+    "ONE-UGG-ASSF": {
+      "nav": 25.9985,
+      "navDate": "2026-12-17",
+      "projId": "M0717_2558",
+      "projAbbrName": "ONE-UGG",
+      "classAbbrName": "ONE-UGG-ASSF"
+    },
+    "SCBKEQTG": {
+      "nav": 18.687,
+      "navDate": "2026-12-14",
+      "projId": "M0559_2557",
+      "projAbbrName": "SCBKEQTGFUND",
+      "classAbbrName": "SCBKEQTG"
+    },
+    "SCBRARE(A)": {
+      "nav": 4.8554,
+      "navDate": "2026-12-23",
+      "projId": "M0363_2569",
+      "projAbbrName": "SCBRARE",
+      "classAbbrName": "SCBRARE(A)"
+    }
+  },
   "notFound": [
-    "1AM-DAILY-RA",
-    "1AM-DAILY-SSF",
     "AIA 20/20 (46347) เบี้ยปีละ 35,305 2562-2582",
     "AIA SUPERCARE(00011) เบี้ยปีละ 34992",
     "AIA/20/20/66",
-    "B-SI-THAIESG",
-    "BERMF",
-    "BGOLDRMF",
-    "ES-CASH",
-    "ES-GLOBALFI",
     "ESAVING/KBANK",
     "ESAVING/TTB",
     "ESAVING/กรุงศรี",
     "FWD 15/9    2558- 2573",
     "GULF",
-    "K-BL30-THAIESG",
-    "K-CASH-A",
-    "K-ESGSI-THAIESG",
-    "K-FIXEDPLUS-A",
-    "K-SF-SSF",
-    "K-TNZ-THAIESG",
-    "K-VIETNAM-SSF",
-    "K-WORLDXRMF",
     "LTF/กรุงเทพ",
     "LTF/ธนชาติ",
     "LTF/อาเบอดีน",
-    "ONE-ALLCHINA-ASSF",
-    "ONE-UGG-ASSF",
     "PF",
     "RMF/UOB",
-    "SCBKEQTG",
-    "SCBRARE(A)",
     "SGP292A",
     "YOUTRIP",
     "กองทุนปันผล/กรุงศรี",
