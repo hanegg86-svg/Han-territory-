@@ -249,31 +249,24 @@ function parseNavItems(payload) {
   return rows;
 }
 
-// Detected working mode for /v2/fund/daily-info/nav: 'nav_date' | 'start_end' | 'from_to' | 'bare'
+// Detected working mode for /v2/fund/daily-info/nav
 let detectedNavQueryMode = null;
 
-async function fetchNavRowsByMode(mode, projId, startDate, endDate, weekdays) {
-  if (mode === 'nav_date') {
-    for (const dateStr of weekdays) {
-      const payload = await fetchSecV2('/fund/daily-info/nav', {
-        proj_id: projId,
-        nav_date: dateStr,
-        page_size: 100,
-      });
-      const rows = parseNavItems(payload);
-      if (rows.length > 0) return rows;
-      await sleep(REQUEST_DELAY_MS);
-    }
-    return [];
-  }
+async function fetchNavRowsByMode(mode, projId, startDate, endDate) {
+  const startCompact = startDate.replace(/-/g, '');
+  const endCompact = endDate.replace(/-/g, '');
 
   const baseParams = { proj_id: projId, page_size: 100 };
-  if (mode === 'start_end') {
-    baseParams.start_date = startDate;
-    baseParams.end_date = endDate;
-  } else if (mode === 'from_to') {
-    baseParams.nav_date_from = startDate;
-    baseParams.nav_date_to = endDate;
+  if (mode === 'ymd_compact') {
+    baseParams.nav_date_start = startCompact;
+    baseParams.nav_date_end = endCompact;
+  } else if (mode === 'ymd_dash_past') {
+    baseParams.nav_date_start = startDate;
+    baseParams.nav_date_end = endDate;
+  } else if (mode === 'sort_desc') {
+    baseParams.sort = '-nav_date';
+  } else if (mode === 'order_desc') {
+    baseParams.order = 'desc';
   }
 
   const rows = [];
@@ -304,23 +297,22 @@ async function fetchNavRowsByMode(mode, projId, startDate, endDate, weekdays) {
  * the exact query parameter format accepted by SEC API v2.
  */
 async function fetchNavHistoryForProject(projId, startDate, endDate) {
-  const weekdays = getBangkokWeekdays(LOOKBACK_DAYS);
   const modesToTry = detectedNavQueryMode
     ? [detectedNavQueryMode]
-    : ['nav_date', 'start_end', 'from_to', 'bare'];
+    : ['ymd_compact', 'ymd_dash_past', 'sort_desc', 'order_desc', 'bare'];
 
   for (const mode of modesToTry) {
     try {
-      const rows = await fetchNavRowsByMode(mode, projId, startDate, endDate, weekdays);
+      const rows = await fetchNavRowsByMode(mode, projId, startDate, endDate);
       if (!detectedNavQueryMode) {
         detectedNavQueryMode = mode;
-        console.log(`  [INFO] Detected working SEC v2 NAV query mode: "${mode}"`);
+        console.log(`  [INFO] Detected working SEC v2 NAV query mode: "${mode}" (rows: ${rows.length})`);
       }
       rows.sort((a, b) => b.navDate.localeCompare(a.navDate));
       return rows;
     } catch (err) {
       if (String(err.message).includes('HTTP 400') && !detectedNavQueryMode) {
-        console.log(`  [INFO] Query mode "${mode}" rejected with 400, trying next mode...`);
+        console.log(`  [INFO] Query mode "${mode}" rejected with 400: ${err.message}`);
         continue;
       }
       throw err;
@@ -359,6 +351,18 @@ function pickLatestNavRow(symbol, projAbbrName, rows) {
   return rows[0];
 }
 
+async function loadCachedProfiles() {
+  try {
+    const raw = await fs.readFile(OUTPUT_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    const cachedFunds = parsed?.funds && typeof parsed.funds === 'object' ? parsed.funds : {};
+    const cachedNotFound = new Set(Array.isArray(parsed?.notFound) ? parsed.notFound : []);
+    return { cachedFunds, cachedNotFound };
+  } catch {
+    return { cachedFunds: {}, cachedNotFound: new Set() };
+  }
+}
+
 async function main() {
   if (!SEC_API_KEY) {
     console.error(
@@ -384,12 +388,42 @@ async function main() {
     return;
   }
 
-  console.log(`Target watchlist (${symbols.length} symbols): ${symbols.join(', ')}`);
+  console.log(`Target watchlist (${symbols.length} symbols)`);
 
-  const { matchedMap, notFound } = await resolveProfilesForSymbols(symbols);
+  // Reuse previously resolved projId mappings to avoid rescanning 11,000+ profiles on every run
+  const { cachedFunds, cachedNotFound } = await loadCachedProfiles();
+  const matchedMap = new Map();
+  const notFound = [];
+  const unresolvedSymbols = [];
 
-  const endDate = getBangkokDateString(0);
-  const startDate = getBangkokDateString(LOOKBACK_DAYS);
+  for (const sym of symbols) {
+    if (cachedFunds[sym]?.projId) {
+      matchedMap.set(sym, {
+        proj_id: cachedFunds[sym].projId,
+        proj_abbr_name: cachedFunds[sym].projAbbrName || sym,
+        fund_class_name: cachedFunds[sym].classAbbrName || sym,
+      });
+    } else if (cachedNotFound.has(sym)) {
+      notFound.push(sym);
+    } else {
+      unresolvedSymbols.push(sym);
+    }
+  }
+
+  if (unresolvedSymbols.length > 0) {
+    console.log(`Resolving ${unresolvedSymbols.length} new symbol(s) via SEC profiles...`);
+    const resolved = await resolveProfilesForSymbols(unresolvedSymbols);
+    for (const [sym, profile] of resolved.matchedMap.entries()) {
+      matchedMap.set(sym, profile);
+    }
+    notFound.push(...resolved.notFound);
+  } else {
+    console.log(`Using cached projId mappings for all ${matchedMap.size} mutual funds (fast mode).`);
+  }
+
+  const weekdays = getBangkokWeekdays(LOOKBACK_DAYS);
+  const endDate = weekdays[0] || getBangkokDateString(1);
+  const startDate = weekdays[weekdays.length - 1] || getBangkokDateString(LOOKBACK_DAYS);
   console.log(`Fetching daily NAVs from ${startDate} to ${endDate}...`);
 
   const projNavCache = new Map();
