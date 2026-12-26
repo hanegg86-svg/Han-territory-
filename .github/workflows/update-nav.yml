@@ -4,6 +4,8 @@ on:
   schedule:
     # Run Mon-Fri at 20:30 Asia/Bangkok (13:30 UTC)
     - cron: '30 13 * * 1-5'
+    # Run again at 00:00 Asia/Bangkok after Mon-Fri trading days (17:00 UTC Mon-Fri)
+    - cron: '0 17 * * 1-5'
   workflow_dispatch:
 
 permissions:
