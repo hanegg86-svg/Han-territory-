@@ -2,10 +2,10 @@ name: Update Daily Mutual Fund NAV (SEC Open API)
 
 on:
   schedule:
-    # Run Mon-Fri at 20:30 Asia/Bangkok (13:30 UTC)
-    - cron: '30 13 * * 1-5'
-    # Run Tue-Sat at 10:00 Asia/Bangkok (03:00 UTC) for SEC next-morning NAV updates
-    - cron: '0 3 * * 2-6'
+    # Run Mon-Fri at 20:37 Asia/Bangkok (13:37 UTC, off-peak minute)
+    - cron: '37 13 * * 1-5'
+    # Run Tue-Sat at 10:17 Asia/Bangkok (03:17 UTC, off-peak minute) for SEC next-morning NAV updates
+    - cron: '17 3 * * 2-6'
   workflow_dispatch:
 
 permissions:
