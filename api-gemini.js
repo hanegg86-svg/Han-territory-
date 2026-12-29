@@ -86,6 +86,59 @@ function updateApiKeyStatusBadge() {
 }
 
 // ================= GEMINI AI OCR SCAN NAV / PORT =================
+function normalizeScannedNavDate(rawDate) {
+  if (!rawDate) return '';
+  const s = String(rawDate).trim();
+  if (!s) return '';
+
+  // Format: YYYY-MM-DD or YYYY/MM/DD (supports BE year > 2400)
+  let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (m) {
+    let y = parseInt(m[1], 10);
+    if (y > 2400) y -= 543;
+    const mo = parseInt(m[2], 10);
+    const d = parseInt(m[3], 10);
+    if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+      return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+
+  // Format: DD/MM/YYYY or DD-MM-YYYY (supports 2-digit or 4-digit BE/CE year)
+  m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
+  if (m) {
+    const d = parseInt(m[1], 10);
+    const mo = parseInt(m[2], 10);
+    let y = parseInt(m[3], 10);
+    if (y < 100) y = (y >= 40 ? 2500 + y - 543 : 2000 + y);
+    else if (y > 2400) y -= 543;
+    if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+      return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+
+  // Format: Thai short/full month e.g. "28 ธ.ค. 69", "28 ธ.ค. 2569", "28 ธันวาคม 2569"
+  const thaiMonths = [
+    ['ม.ค.', 'มกราคม'], ['ก.พ.', 'กุมภาพันธ์'], ['มี.ค.', 'มีนาคม'],
+    ['เม.ย.', 'เมษายน'], ['พ.ค.', 'พฤษภาคม'], ['มิ.ย.', 'มิถุนายน'],
+    ['ก.ค.', 'กรกฎาคม'], ['ส.ค.', 'สิงหาคม'], ['ก.ย.', 'กันยายน'],
+    ['ต.ค.', 'ตุลาคม'], ['พ.ย.', 'พฤศจิกายน'], ['ธ.ค.', 'ธันวาคม']
+  ];
+  const thaiMatch = s.match(/(\d{1,2})\s*([^\d\s]+)\s*(\d{2,4})/);
+  if (thaiMatch) {
+    const d = parseInt(thaiMatch[1], 10);
+    const mTokenClean = thaiMatch[2].replace(/\./g, '');
+    let y = parseInt(thaiMatch[3], 10);
+    const moIdx = thaiMonths.findIndex(pair => pair.some(label => mTokenClean.includes(label.replace(/\./g, ''))));
+    if (moIdx !== -1 && d >= 1 && d <= 31) {
+      if (y < 100) y = 2500 + y - 543;
+      else if (y > 2400) y -= 543;
+      return `${y}-${String(moIdx + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+
+  return '';
+}
+
 async function processImageWithGemini(event) {
   const files = event.target.files;
   if (!files || files.length === 0) return;
@@ -124,12 +177,13 @@ async function processImageWithGemini(event) {
       Expected JSON format:
       {
         "portfolio": {"cash": 0, "stock": 0},
-        "items": [{"symbol": "CODE", "nav": 0}]
+        "items": [{"symbol": "CODE", "nav": 0, "navDate": "YYYY-MM-DD"}]
       }
 
       Rules:
       1. Portfolio Overview ("รายละเอียดสินทรัพย์"): set "portfolio" with "cash" and "stock" values (if none of the images is a Portfolio Overview, keep both 0).
-      2. Bond/Debenture/Mutual Fund tables: combine all unique entries from all images into the "items" array with "symbol" (Code) and "nav" (Market unit price / NAV).
+      2. Bond/Debenture/Mutual Fund tables: combine all unique entries from all images into the "items" array with "symbol" (Code), "nav" (Market unit price / NAV), and "navDate" (as-of date in YYYY-MM-DD Gregorian/CE format).
+      3. For Thai Buddhist Era dates like "28 ธ.ค. 69" or "28 ธ.ค. 2569", convert year 2569 -> 2026 (subtract 543) to output "2026-12-28". If no date is shown for an item, set "navDate" to "".
     `;
 
     const requestParts = [
@@ -214,7 +268,11 @@ async function processImageWithGemini(event) {
             const navEl = document.getElementById(`entry-nav-${matchedFund.id}`);
             if (navEl) {
               navEl.value = navVal;
-              autoCalcMonthlyFund(matchedFund.id, 'nav');
+              const scannedNavDate = normalizeScannedNavDate(item.navDate || item.date || '');
+              if (typeof setFundNavDateBadge === 'function') {
+                setFundNavDateBadge(matchedFund.id, scannedNavDate);
+              }
+              autoCalcMonthlyFund(matchedFund.id, 'nav', { preserveNavDate: !!scannedNavDate });
               matchedCount++;
             }
           }
