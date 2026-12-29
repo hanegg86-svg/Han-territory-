@@ -97,7 +97,33 @@ function getFundUnitsForMonth(fundId, month) {
   return fund ? (parseFloat(fund.units) || 0) : 0;
 }
 
-function autoCalcMonthlyFund(fundId, changedField) {
+function formatThaiShortDate(isoDate) {
+  if (!isoDate || typeof isoDate !== 'string') return '';
+  const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return isoDate;
+  const thaiMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  const yearBE = (parseInt(m[1], 10) + 543) % 100;
+  const monthIdx = parseInt(m[2], 10) - 1;
+  const day = parseInt(m[3], 10);
+  if (monthIdx < 0 || monthIdx > 11) return isoDate;
+  return `${day} ${thaiMonths[monthIdx]} ${String(yearBE).padStart(2, '0')}`;
+}
+
+function setFundNavDateBadge(fundId, isoDate) {
+  const badge = document.getElementById(`entry-nav-date-${fundId}`);
+  if (!badge) return;
+  const clean = (isoDate || '').trim();
+  badge.setAttribute('data-nav-date', clean);
+  if (clean) {
+    badge.textContent = formatThaiShortDate(clean);
+    badge.classList.remove('hidden');
+  } else {
+    badge.textContent = '';
+    badge.classList.add('hidden');
+  }
+}
+
+function autoCalcMonthlyFund(fundId, changedField, options = {}) {
   const navEl = document.getElementById(`entry-nav-${fundId}`);
   const unitsEl = document.getElementById(`entry-units-${fundId}`);
   const totalEl = document.getElementById(`entry-${fundId}`);
@@ -108,6 +134,10 @@ function autoCalcMonthlyFund(fundId, changedField) {
   let units = unitsEl ? parseFloat(unitsEl.value) || 0 : 0;
   let total = parseLocalNumber(totalEl.value) || 0;
 
+  if (changedField === 'nav' && !options.preserveNavDate) {
+    setFundNavDateBadge(fundId, '');
+  }
+
   if (changedField === 'nav' || changedField === 'units') {
     if (nav > 0 && units > 0) {
       totalEl.value = formatNumber(nav * units);
@@ -115,6 +145,7 @@ function autoCalcMonthlyFund(fundId, changedField) {
   } else if (changedField === 'total') {
     if (navEl && total > 0 && units > 0) {
       navEl.value = (total / units).toFixed(4);
+      if (!options.preserveNavDate) setFundNavDateBadge(fundId, '');
     }
   }
 
@@ -204,14 +235,24 @@ function renderEntryForm() {
 
       const unitsVal = getFundUnitsForMonth(f.id, month);
       let calculatedNav = '';
+      let navDateVal = '';
       if (db.navRecords && db.navRecords[month] && db.navRecords[month][f.id] > 0) {
         calculatedNav = db.navRecords[month][f.id];
+        if (db.navDateRecords && db.navDateRecords[month] && db.navDateRecords[month][f.id]) {
+          navDateVal = db.navDateRecords[month][f.id];
+        }
       } else if (unitsVal > 0 && currentAmount > 0) {
         calculatedNav = (currentAmount / unitsVal).toFixed(4);
+        if (db.navDateRecords && db.navDateRecords[month] && db.navDateRecords[month][f.id]) {
+          navDateVal = db.navDateRecords[month][f.id];
+        }
       } else if (renderUsingCarryForward && sortedMonths.length > 0) {
         const lastM = sortedMonths[sortedMonths.length - 1];
         if (db.navRecords && db.navRecords[lastM] && db.navRecords[lastM][f.id] > 0) {
           calculatedNav = db.navRecords[lastM][f.id];
+          if (db.navDateRecords && db.navDateRecords[lastM] && db.navDateRecords[lastM][f.id]) {
+            navDateVal = db.navDateRecords[lastM][f.id];
+          }
         }
       }
 
@@ -231,13 +272,16 @@ function renderEntryForm() {
           ${showNavAndUnits ? `
           <div class="grid grid-cols-2 gap-2 bg-white p-2 rounded-lg border border-slate-200">
             <div>
-              <label class="block text-[10px] font-bold text-slate-500">NAV (บาท)</label>
+              <div class="flex items-center justify-between gap-1 mb-0.5">
+                <label class="block text-[10px] font-bold text-slate-500">NAV (บาท)</label>
+                <span id="entry-nav-date-${f.id}" data-nav-date="${escapeHtml(navDateVal)}" title="วันที่ของค่า NAV" class="text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 rounded whitespace-nowrap shrink-0 ${navDateVal ? '' : 'hidden'}">${navDateVal ? escapeHtml(formatThaiShortDate(navDateVal)) : ''}</span>
+              </div>
               <input type="number" step="0.0001" id="entry-nav-${f.id}" value="${calculatedNav}" placeholder="0.0000"
                      oninput="autoCalcMonthlyFund('${f.id}', 'nav')"
                      class="w-full border border-slate-200 rounded p-1 text-xs font-mono tabular-nums font-semibold text-slate-700 outline-none focus:border-blue-400">
             </div>
             <div>
-              <label class="block text-[10px] font-bold text-slate-500">จำนวนหน่วย</label>
+              <label class="block text-[10px] font-bold text-slate-500 mb-0.5">จำนวนหน่วย</label>
               <input type="number" step="0.0001" id="entry-units-${f.id}" value="${unitsVal || ''}" placeholder="0.0000"
                      oninput="autoCalcMonthlyFund('${f.id}', 'units')"
                      class="w-full border border-slate-200 rounded p-1 text-xs font-mono tabular-nums font-semibold text-slate-700 outline-none focus:border-blue-400">
@@ -364,6 +408,8 @@ function saveEntryMonth(month, { showToastFlag = true, silent = false } = {}) {
   if (!db.records[month]) db.records[month] = {};
   if (!db.navRecords) db.navRecords = {};
   if (!db.navRecords[month]) db.navRecords[month] = {};
+  if (!db.navDateRecords) db.navDateRecords = {};
+  if (!db.navDateRecords[month]) db.navDateRecords[month] = {};
   if (!db.unitRecords) db.unitRecords = {};
   if (!db.unitRecords[month]) db.unitRecords[month] = {};
 
@@ -374,10 +420,15 @@ function saveEntryMonth(month, { showToastFlag = true, silent = false } = {}) {
     const navInput = document.getElementById(`entry-nav-${f.id}`);
     if (navInput) {
       const parsedNav = parseFloat(navInput.value);
+      const navDateBadge = document.getElementById(`entry-nav-date-${f.id}`);
+      const navDateVal = navDateBadge ? (navDateBadge.getAttribute('data-nav-date') || '').trim() : '';
       if (!isNaN(parsedNav) && parsedNav > 0) {
         db.navRecords[month][f.id] = parsedNav;
+        if (navDateVal) db.navDateRecords[month][f.id] = navDateVal;
+        else delete db.navDateRecords[month][f.id];
       } else {
         delete db.navRecords[month][f.id];
+        delete db.navDateRecords[month][f.id];
       }
     }
 
@@ -504,7 +555,8 @@ async function fetchAutoNavFromSec() {
         const navEl = document.getElementById(`entry-nav-${f.id}`);
         if (navEl) {
           navEl.value = Number(matched.nav).toFixed(4);
-          autoCalcMonthlyFund(f.id, 'nav');
+          setFundNavDateBadge(f.id, matched.navDate || '');
+          autoCalcMonthlyFund(f.id, 'nav', { preserveNavDate: true });
           updatedCount++;
           if (matched.navDate && matched.navDate > latestNavDate) {
             latestNavDate = matched.navDate;
